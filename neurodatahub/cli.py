@@ -333,50 +333,6 @@ def list(category, auth_required, no_auth):
     dataset_manager.display_datasets_table(datasets)
 
 
-def _run_ixi_pipeline_cli(
-    target_path,
-    dataset,
-    force=False,
-    force_download=False,
-    delete_archive=False,
-    skip_bidsify=False,
-    subjects_list=None,
-    validate_bids=False,
-    dry_run=False,
-):
-    """Shared CLI flow for running the IXI Nipoppy + Clinica pipeline."""
-    if dataset:
-        display_dataset_info(dataset, detailed=True)
-
-    if not force and not dry_run:
-        action = (
-            "Initialize Nipoppy study and download IXI"
-            if skip_bidsify
-            else "Download IXI, convert to BIDS with Clinica, and initialize Nipoppy study"
-        )
-        if not get_confirmation(f"{action} at {target_path}?"):
-            display_info("Pipeline cancelled")
-            return
-
-    try:
-        run_ixi_pipeline(
-            study_dir=target_path,
-            dataset=dataset,
-            delete_archive=delete_archive,
-            force_download=force_download,
-            skip_bidsify=skip_bidsify,
-            subjects_list=subjects_list,
-            validate_bids=validate_bids,
-            dry_run=dry_run,
-        )
-    except (DependencyError, DownloadError, PipelineError) as exc:
-        display_error(str(exc))
-        sys.exit(1)
-
-    if not dry_run:
-        display_success(f"IXI Nipoppy study ready at {Path(target_path).resolve()}")
-
-
 @main.command()
 @click.argument("dataset_id")
 @click.argument("target_path")
@@ -385,62 +341,13 @@ def _run_ixi_pipeline_cli(
     "--dry-run", is_flag=True, help="Show what would be done without downloading"
 )
 @click.option("--force", is_flag=True, help="Skip confirmation prompts")
-@click.option(
-    "--nipoppy",
-    is_flag=True,
-    help="Initialize a Nipoppy study, download raw data, and convert IXI to BIDS with Clinica",
-)
-@click.option(
-    "--delete-archive",
-    is_flag=True,
-    help="Delete IXI-T1.tar after successful BIDS conversion (use with --nipoppy)",
-)
-@click.option(
-    "--skip-bidsify",
-    is_flag=True,
-    help="Only download into the Nipoppy study without running Clinica BIDS conversion (use with --nipoppy)",
-)
-@click.option(
-    "--validate-bids",
-    is_flag=True,
-    help="Run BIDS validator after conversion (use with --nipoppy)",
-)
-def pull(
-    dataset_id,
-    target_path,
-    note,
-    dry_run,
-    force,
-    nipoppy,
-    delete_archive,
-    skip_bidsify,
-    validate_bids,
-):
+def pull(dataset_id, target_path, note, dry_run, force):
     """Download a specific dataset."""
     dataset = dataset_manager.get_dataset(dataset_id)
 
     if not dataset:
         display_error(f"Dataset '{dataset_id}' not found")
         display_info("Use 'neurodatahub list' to see available datasets")
-        return
-
-    if nipoppy:
-        if dataset_id.upper() != IXI_DATASET_ID:
-            display_error(
-                f"Nipoppy pipeline mode currently supports '{IXI_DATASET_ID}' only, "
-                f"not '{dataset_id}'."
-            )
-            sys.exit(1)
-
-        _run_ixi_pipeline_cli(
-            target_path=target_path,
-            dataset=dataset,
-            force=force,
-            delete_archive=delete_archive,
-            skip_bidsify=skip_bidsify,
-            validate_bids=validate_bids,
-            dry_run=dry_run,
-        )
         return
 
     # Show dataset info
@@ -521,55 +428,21 @@ def pull(
     help="Delete IXI-T1.tar after successful BIDS conversion",
 )
 @click.option("--force", is_flag=True, help="Skip confirmation prompts")
-@click.option(
-    "--force-download",
-    is_flag=True,
-    help="Re-download IXI-T1.tar and IXI.xls even if already present",
-)
-@click.option(
-    "--skip-bidsify",
-    is_flag=True,
-    help="Only initialize Nipoppy study and download raw IXI files",
-)
-@click.option(
-    "--subjects-list",
-    type=click.Path(exists=True, dir_okay=False),
-    default=None,
-    help="Optional file with subset of IXI subject IDs to convert",
-)
-@click.option(
-    "--validate-bids",
-    is_flag=True,
-    help="Run BIDS validator after conversion",
-)
-@click.option(
-    "--dry-run",
-    is_flag=True,
-    help="Show what would be done without downloading or converting",
-)
-def ixi(
-    target_path,
-    delete_archive,
-    force,
-    force_download,
-    skip_bidsify,
-    subjects_list,
-    validate_bids,
-    dry_run,
-):
+def ixi(target_path, delete_archive, force):
     """Download IXI, convert to BIDS with Clinica, and initialize a Nipoppy study."""
-    dataset = dataset_manager.get_dataset(IXI_DATASET_ID)
-    _run_ixi_pipeline_cli(
-        target_path=target_path,
-        dataset=dataset,
-        force=force,
-        force_download=force_download,
-        delete_archive=delete_archive,
-        skip_bidsify=skip_bidsify,
-        subjects_list=subjects_list,
-        validate_bids=validate_bids,
-        dry_run=dry_run,
-    )
+    if not force and not get_confirmation(
+        f"Download IXI (~4.8GB), convert to BIDS, and initialize Nipoppy study at {target_path}?"
+    ):
+        display_info("Pipeline cancelled")
+        return
+
+    try:
+        run_ixi_pipeline(study_dir=target_path, delete_archive=delete_archive)
+    except (DependencyError, DownloadError, PipelineError) as exc:
+        display_error(str(exc))
+        sys.exit(1)
+
+    display_success(f"IXI Nipoppy study ready at {Path(target_path).resolve()}")
 
 
 @main.command()
@@ -580,52 +453,21 @@ def ixi(
     is_flag=True,
     help="Delete IXI-T1.tar after successful BIDS conversion",
 )
-@click.option(
-    "--subjects-list",
-    type=click.Path(exists=True, dir_okay=False),
-    default=None,
-    help="Optional file with subset of IXI subject IDs to convert",
-)
-@click.option(
-    "--validate-bids",
-    is_flag=True,
-    help="Run BIDS validator after conversion",
-)
-@click.option(
-    "--dry-run",
-    is_flag=True,
-    help="Show what would be done without extracting or converting",
-)
-def bidsify(
-    dataset_id,
-    study_path,
-    delete_archive,
-    subjects_list,
-    validate_bids,
-    dry_run,
-):
+def bidsify(dataset_id, study_path, delete_archive):
     """Convert downloaded dataset archives in a Nipoppy study to BIDS."""
     if dataset_id.upper() != IXI_DATASET_ID:
         display_error(
-            f"BIDS conversion currently supports '{IXI_DATASET_ID}' only, "
-            f"not '{dataset_id}'."
+            f"BIDS conversion currently supports '{IXI_DATASET_ID}' only, not '{dataset_id}'."
         )
         sys.exit(1)
 
     try:
-        bidsify_ixi_study(
-            study_dir=study_path,
-            delete_archive=delete_archive,
-            subjects_list=subjects_list,
-            validate_bids=validate_bids,
-            dry_run=dry_run,
-        )
+        bidsify_ixi_study(study_dir=study_path, delete_archive=delete_archive)
     except (DependencyError, PipelineError) as exc:
         display_error(str(exc))
         sys.exit(1)
 
-    if not dry_run:
-        display_success(f"BIDS conversion complete for {Path(study_path).resolve()}")
+    display_success(f"BIDS conversion complete for {Path(study_path).resolve()}")
 
 
 @main.command()
