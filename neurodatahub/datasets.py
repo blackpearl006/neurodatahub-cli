@@ -1,9 +1,8 @@
 """Dataset definitions and configuration management."""
 
 import json
-import os
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 from rich.console import Console
 from rich.table import Table
@@ -26,9 +25,8 @@ class DatasetManager:
         """Load dataset configurations from JSON file."""
         # Try to find the datasets.json file
         possible_paths = [
-            Path(__file__).parent.parent / "data" / "datasets.json",  # Development
-            Path(__file__).parent / "data" / "datasets.json",  # Installed package
-            Path("data") / "datasets.json",  # Current directory
+            Path(__file__).parent / "data" / "datasets.json",
+            Path("neurodatahub") / "data" / "datasets.json",
         ]
 
         config_path = None

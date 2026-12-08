@@ -1,7 +1,6 @@
 """Main CLI interface for NeuroDataHub."""
 
 import sys
-from pathlib import Path
 
 import click
 from rich.console import Console
@@ -294,15 +293,15 @@ def stats():
 
     console.print(f"[cyan]Total datasets:[/cyan] {stats['total']}")
 
-    console.print(f"\n[cyan]By authentication requirement:[/cyan]")
+    console.print("\n[cyan]By authentication requirement:[/cyan]")
     console.print(f"  No authentication required: {stats['by_auth']['not_required']}")
     console.print(f"  Authentication required: {stats['by_auth']['required']}")
 
-    console.print(f"\n[cyan]By category:[/cyan]")
+    console.print("\n[cyan]By category:[/cyan]")
     for category, count in sorted(stats["by_category"].items()):
         console.print(f"  {category.upper()}: {count}")
 
-    console.print(f"\n[cyan]By download method:[/cyan]")
+    console.print("\n[cyan]By download method:[/cyan]")
     for method, count in sorted(stats["by_method"].items()):
         console.print(f"  {method}: {count}")
 

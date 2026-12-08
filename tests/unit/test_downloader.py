@@ -716,17 +716,13 @@ class TestFolderStructure:
         ]
 
         def mock_run_command(cmd, capture_output=False):
-            # Simulate successful datalad get command
+            # Simulate successful datalad get command inside temp_dir
             if "datalad get" in cmd:
-                # Create the file being requested
                 for metadata_file in metadata_files:
                     if metadata_file in cmd:
-                        file_path = Path(metadata_file)
-                        file_path.write_text("{}")
+                        (temp_dir / metadata_file).write_text("{}")
                 return (0, "", "")
             return (0, "", "")
-
-        original_cwd = os.getcwd()
 
         with patch(
             "neurodatahub.downloader.run_command", side_effect=mock_run_command
@@ -734,12 +730,7 @@ class TestFolderStructure:
             "neurodatahub.downloader.display_success"
         ), patch(
             "neurodatahub.downloader.display_warning"
-        ), patch(
-            "os.getcwd", return_value=original_cwd
-        ), patch(
-            "os.chdir"
         ):
-
             downloader = DataladDownloader(openneuro_dataset, str(temp_dir))
             result = downloader.download()
 

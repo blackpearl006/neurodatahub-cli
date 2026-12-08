@@ -6,15 +6,14 @@ import mimetypes
 import os
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple, Union
+from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.progress import track
 from rich.table import Table
 
-from .exceptions import DataIntegrityError, ValidationError
+from .exceptions import ValidationError
 from .logging_config import get_logger
 
 console = Console()
@@ -97,7 +96,7 @@ class DatasetValidator:
             return
 
         # Check format - alphanumeric, underscore, hyphen only
-        if not re.match(r"^[A-Z0-9_-]+$", dataset_id):
+        if not re.match(r"^[A-Za-z0-9_-]+$", dataset_id):
             self.errors.append(f"Dataset ID '{dataset_id}' contains invalid characters")
 
         # Check length

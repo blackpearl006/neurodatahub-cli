@@ -1,25 +1,17 @@
 """Authentication handlers for different dataset sources."""
 
-import os
 import subprocess
-import time
-from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict
 
 from rich.console import Console
-from rich.prompt import Confirm, Prompt
 from selenium import webdriver
-from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
 
 from .utils import (
     check_dependency,
     display_error,
     display_info,
     display_success,
-    display_warning,
     get_confirmation,
     get_user_input,
     run_command,

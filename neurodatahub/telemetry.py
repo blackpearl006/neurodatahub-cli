@@ -29,9 +29,7 @@ from .state import get_state_manager
 logger = get_logger(__name__)
 
 # Telemetry endpoint (Google Apps Script)
-DEFAULT_TELEMETRY_ENDPOINT = (
-    "https://script.google.com/macros/s/AKfycbxvtanEmHq2UMUExNo5ELIy1qm0JSt9nRsaqNnFE9PwHHlRp-FDp7JDGlM8FijDkiHE/exec"
-)
+DEFAULT_TELEMETRY_ENDPOINT = "https://script.google.com/macros/s/AKfycbxvtanEmHq2UMUExNo5ELIy1qm0JSt9nRsaqNnFE9PwHHlRp-FDp7JDGlM8FijDkiHE/exec"
 
 # Rate limiting: max 10 events per minute (tracked in-memory)
 _event_timestamps: List[float] = []

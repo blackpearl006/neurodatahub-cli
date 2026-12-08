@@ -116,9 +116,7 @@ def _get_feedback_rating() -> Optional[str]:
         elif choice == "4":
             return "Excellent"
         elif choice == "5":
-            message = Prompt.ask(
-                "Enter your feedback message (max 300 chars)"
-            ).strip()
+            message = Prompt.ask("Enter your feedback message (max 300 chars)").strip()
             return message[:300] if message else None
         else:
             return None
@@ -134,9 +132,7 @@ def _get_feedback_detail_level() -> str:
     Returns:
         "quick" or "detailed" (never None - always send feedback)
     """
-    console.print(
-        "\n[bold]Would you like to add research context? (optional)[/bold]"
-    )
+    console.print("\n[bold]Would you like to add research context? (optional)[/bold]")
     console.print("[1] No, send my rating now (recommended)")
     console.print("[2] Yes, I'll add details about my use case")
 
@@ -203,7 +199,9 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
         console.print("[4] 5+ years")
         console.print("[5] Skip")
 
-        years = Prompt.ask("Select experience", choices=["1", "2", "3", "4", "5"], default="5")
+        years = Prompt.ask(
+            "Select experience", choices=["1", "2", "3", "4", "5"], default="5"
+        )
         years_map = {
             "1": "<1 year",
             "2": "1-3 years",
@@ -347,9 +345,7 @@ Press Enter twice when done (or just press Enter to skip):
         console.print("[green]✓ Log analysis received![/green]")
         return log_summary
     except json.JSONDecodeError:
-        console.print(
-            "[yellow]⚠ Could not parse JSON, storing as plain text[/yellow]"
-        )
+        console.print("[yellow]⚠ Could not parse JSON, storing as plain text[/yellow]")
         return {"text": log_text[:1000]}
 
 

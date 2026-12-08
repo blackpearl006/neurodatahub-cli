@@ -1,11 +1,9 @@
 """Interactive workflow for IDA-LONI dataset downloads."""
 
-import time
 from typing import Dict
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt
 
 from .downloader import Aria2cDownloader
 from .utils import (
@@ -16,7 +14,6 @@ from .utils import (
     display_warning,
     get_confirmation,
     get_user_input,
-    run_command,
     validate_path,
 )
 
@@ -407,7 +404,7 @@ Paste your download URL"""
 
     def _display_failure_message(self):
         """Display failure message with troubleshooting tips."""
-        failure_msg = f"""
+        failure_msg = """
 [bold red][✗] Download failed[/bold red]
 
 [bold]Common issues and solutions:[/bold]
