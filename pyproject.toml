@@ -56,6 +56,10 @@ performance = [
     "aiohttp>=3.8.0",
     "aiofiles>=23.0.0",
 ]
+pipeline = [
+    "nipoppy>=0.4.0",
+    "clinica>=0.12.0",
+]
 
 [project.urls]
 Homepage = "https://blackpearl006.github.io/NeuroDataHub/"
