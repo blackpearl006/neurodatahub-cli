@@ -365,13 +365,14 @@ class TestFullWorkflow:
 class TestRealDatasetIntegration:
     """Test integration with real dataset configurations."""
 
-    def test_load_real_datasets_config(self):
-        """Test loading the actual datasets.json file."""
-        pytest.skip("Skipping integration test - requires get_config_path function")
-
     def test_real_dataset_validation(self):
         """Test validation of real dataset entries."""
-        datasets_file = Path(__file__).parent.parent.parent / "data" / "datasets.json"
+        datasets_file = (
+            Path(__file__).parent.parent.parent
+            / "neurodatahub"
+            / "data"
+            / "datasets.json"
+        )
 
         if not datasets_file.exists():
             pytest.skip("Real datasets.json not found")
@@ -405,7 +406,12 @@ class TestRealDatasetIntegration:
     def test_cli_with_real_config(self):
         """Test CLI commands with real configuration."""
         runner = CliRunner()
-        datasets_file = Path(__file__).parent.parent.parent / "data" / "datasets.json"
+        datasets_file = (
+            Path(__file__).parent.parent.parent
+            / "neurodatahub"
+            / "data"
+            / "datasets.json"
+        )
 
         if not datasets_file.exists():
             pytest.skip("Real datasets.json not found")

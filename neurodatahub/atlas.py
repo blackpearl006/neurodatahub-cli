@@ -3,13 +3,13 @@
 import json
 import shutil
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from .utils import display_error, display_info, display_success, display_warning
+from .utils import display_error, display_success
 
 console = Console()
 
@@ -27,9 +27,8 @@ class AtlasManager:
         """Load atlas configurations from JSON file."""
         # Try to find the atlases.json file
         possible_paths = [
-            Path(__file__).parent.parent / "data" / "atlases.json",  # Development
-            Path(__file__).parent / "data" / "atlases.json",  # Installed package
-            Path("data") / "atlases.json",  # Current directory
+            Path(__file__).parent / "data" / "atlases.json",
+            Path("neurodatahub") / "data" / "atlases.json",
         ]
 
         config_path = None
@@ -195,9 +194,8 @@ class AtlasManager:
 
         # Try to find the atlas file
         possible_paths = [
-            Path(__file__).parent.parent / "data" / "atlases" / filename,  # Development
-            Path(__file__).parent / "data" / "atlases" / filename,  # Installed package
-            Path("data") / "atlases" / filename,  # Current directory
+            Path(__file__).parent / "data" / "atlases" / filename,
+            Path("neurodatahub") / "data" / "atlases" / filename,
         ]
 
         for path in possible_paths:

@@ -71,7 +71,7 @@ packages = {find = {}}
 include-package-data = true
 
 [tool.setuptools.package-data]
-neurodatahub = ["data/*.json"]
+neurodatahub = ["data/*.json", "data/atlases/*.csv"]
 
 [tool.setuptools_scm]
 version_scheme = "post-release"
