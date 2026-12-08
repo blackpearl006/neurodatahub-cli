@@ -307,13 +307,13 @@
       "name": "Information eXtraction from Images",
       "category": "independent",
       "description": "Healthy brain MRI dataset from Imperial College London",
-      "size": "~12GB",
+      "size": "~4.8GB",
       "auth_required": false,
       "download_method": "aria2c",
-      "base_command": "aria2c -x 10 -j 10 -s 10 http://biomedic.doc.ic.ac.uk/brain-development/downloads/IXI/IXI-T1.tar",
+      "base_command": "aria2c -x 10 -j 10 -s 10 https://biomedic.doc.ic.ac.uk/brain-development/downloads/IXI/IXI-T1.tar",
       "website": "http://brain-development.org/ixi-dataset/",
       "metadata_urls": [
-        "http://biomedic.doc.ic.ac.uk/brain-development/downloads/IXI/IXI.xls"
+        "https://biomedic.doc.ic.ac.uk/brain-development/downloads/IXI/IXI.xls"
       ]
     },
     "OASIS1": {

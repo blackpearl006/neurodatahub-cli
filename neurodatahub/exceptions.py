@@ -90,3 +90,9 @@ class DataIntegrityError(NeuroDataHubError):
     """Raised when data integrity checks fail."""
 
     pass
+
+
+class PipelineError(NeuroDataHubError):
+    """Raised when a Nipoppy/Clinica pipeline step fails."""
+
+    pass
