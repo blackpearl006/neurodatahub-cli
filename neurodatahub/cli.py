@@ -1,6 +1,7 @@
 """Main CLI interface for NeuroDataHub."""
 
 import sys
+from pathlib import Path
 from typing import Optional
 
 import click
@@ -14,6 +15,14 @@ from .datasets import dataset_manager
 from .downloader import download_manager
 from .feedback import maybe_prompt_feedback
 from .ida_flow import run_ida_workflow
+from .ixi_pipeline import (
+    IXI_DATASET_ID,
+    DependencyError,
+    DownloadError,
+    PipelineError,
+    bidsify_ixi_study,
+    run_ixi_pipeline,
+)
 from .logging_config import close_download_logger, setup_download_logger
 from .state import get_state_manager
 from .telemetry import record_download_event
@@ -382,6 +391,58 @@ def pull(dataset_id, target_path, note, dry_run, force):
         force=force,
         list_hint="neurodatahub list",
     )
+
+
+@main.command()
+@click.argument("target_path")
+@click.option(
+    "--delete-archive",
+    is_flag=True,
+    help="Delete IXI-T1.tar after successful BIDS conversion",
+)
+@click.option("--force", is_flag=True, help="Skip confirmation prompts")
+def ixi(target_path, delete_archive, force):
+    """Download IXI, convert to BIDS with Clinica, and initialize a Nipoppy study."""
+    if not force and not get_confirmation(
+        f"Download IXI (~4.8GB), convert to BIDS, and initialize "
+        f"Nipoppy study at {target_path}?"
+    ):
+        display_info("Pipeline cancelled")
+        return
+
+    try:
+        run_ixi_pipeline(study_dir=target_path, delete_archive=delete_archive)
+    except (DependencyError, DownloadError, PipelineError) as exc:
+        display_error(str(exc))
+        sys.exit(1)
+
+    display_success(f"IXI Nipoppy study ready at {Path(target_path).resolve()}")
+
+
+@main.command()
+@click.argument("dataset_id")
+@click.argument("study_path")
+@click.option(
+    "--delete-archive",
+    is_flag=True,
+    help="Delete IXI-T1.tar after successful BIDS conversion",
+)
+def bidsify(dataset_id, study_path, delete_archive):
+    """Convert downloaded dataset archives in a Nipoppy study to BIDS."""
+    if dataset_id.upper() != IXI_DATASET_ID:
+        display_error(
+            f"BIDS conversion currently supports '{IXI_DATASET_ID}' only, "
+            f"not '{dataset_id}'."
+        )
+        sys.exit(1)
+
+    try:
+        bidsify_ixi_study(study_dir=study_path, delete_archive=delete_archive)
+    except (DependencyError, PipelineError) as exc:
+        display_error(str(exc))
+        sys.exit(1)
+
+    display_success(f"BIDS conversion complete for {Path(study_path).resolve()}")
 
 
 @main.command()

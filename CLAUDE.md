@@ -82,6 +82,8 @@ neurodatahub --version
 neurodatahub check
 neurodatahub --list
 neurodatahub info HBN
+neurodatahub ixi --help
+neurodatahub bidsify --help
 ```
 
 ## Architecture

@@ -38,6 +38,7 @@ dependencies = [
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
+    "pytest-mock>=3.10",
     "black>=22.0",
     "isort>=5.10",
     "flake8>=5.0",
@@ -51,6 +52,10 @@ performance = [
     "psutil>=5.9.0",
     "aiohttp>=3.8.0",
     "aiofiles>=23.0.0",
+]
+pipeline = [
+    "nipoppy>=0.4.0",
+    "clinica>=0.12.0",
 ]
 
 [project.urls]
@@ -90,7 +95,7 @@ warn_unused_configs = true
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["requests", "requests.*"]
+module = ["requests", "requests.*", "nipoppy", "nipoppy.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

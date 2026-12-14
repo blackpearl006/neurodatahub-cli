@@ -442,7 +442,7 @@
       },
       "website": "http://brain-development.org/ixi-dataset/",
       "metadata_urls": [
-        "http://biomedic.doc.ic.ac.uk/brain-development/downloads/IXI/IXI.xls"
+        "https://biomedic.doc.ic.ac.uk/brain-development/downloads/IXI/IXI.xls"
       ]
     },
     "OASIS1": {

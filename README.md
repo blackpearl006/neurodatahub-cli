@@ -33,6 +33,9 @@ A command-line interface for downloading neuroimaging datasets and brain atlases
 # Via pip
 pip install neurodatahub-cli
 
+# With optional IXI-to-BIDS Nipoppy + Clinica pipeline support (Python 3.10-3.13)
+pip install "neurodatahub-cli[pipeline]"
+
 # Via conda (coming soon - Windows compatibility in progress)
 # conda install -c conda-forge neurodatahub-cli
 ```
@@ -54,6 +57,12 @@ neurodatahub --pull HBN --path ./data/HBN
 
 # Check system dependencies
 neurodatahub check
+
+# End-to-end IXI pipeline (Nipoppy init -> IXI download -> Clinica BIDS -> curation)
+neurodatahub ixi ./my_ixi_study
+
+# Or BIDSify an already-downloaded IXI archive inside a Nipoppy study
+neurodatahub bidsify IXI ./my_ixi_study
 ```
 
 ### Brain Atlas Commands
