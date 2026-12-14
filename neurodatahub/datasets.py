@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from rich.console import Console
 from rich.table import Table
@@ -12,30 +12,44 @@ from .utils import display_error
 console = Console()
 
 
+def _has_metadata(dataset: Dict[str, Any]) -> bool:
+    """Return True if a dataset provides metadata via URLs, files, or OpenNeuro."""
+    source = dataset.get("source", {})
+    return bool(
+        dataset.get("metadata_urls")
+        or dataset.get("metadata_files")
+        or dataset.get("metadata_note")
+        or dataset.get("metadata_command")
+        or (isinstance(source, dict) and source.get("type") == "openneuro")
+    )
+
+
 class DatasetManager:
     """Manages dataset configurations and provides search/filter functionality."""
 
-    def __init__(self):
-        self.datasets = {}
-        self.categories = {}
-        self.download_methods = {}
+    def __init__(self, config_path: Optional[Path] = None):
+        self.datasets: Dict[str, Dict[str, Any]] = {}
+        self.categories: Dict[str, Dict[str, Any]] = {}
+        self.download_methods: Dict[str, Dict[str, Any]] = {}
+        self._id_lookup: Dict[str, str] = {}
+        self._config_path = config_path
         self._load_datasets()
 
-    def _load_datasets(self):
+    def _load_datasets(self) -> None:
         """Load dataset configurations from JSON file."""
-        # Try to find the datasets.json file
-        possible_paths = [
-            Path(__file__).parent / "data" / "datasets.json",
-            Path("neurodatahub") / "data" / "datasets.json",
-        ]
+        config_path: Optional[Path] = self._config_path
 
-        config_path = None
-        for path in possible_paths:
-            if path.exists():
-                config_path = path
-                break
+        if config_path is None:
+            possible_paths = [
+                Path(__file__).parent / "data" / "datasets.json",
+                Path("neurodatahub") / "data" / "datasets.json",
+            ]
+            for path in possible_paths:
+                if path.exists():
+                    config_path = path
+                    break
 
-        if not config_path:
+        if not config_path or not config_path.exists():
             display_error("Could not find datasets.json configuration file")
             return
 
@@ -43,16 +57,46 @@ class DatasetManager:
             with open(config_path, "r", encoding="utf-8") as f:
                 config = json.load(f)
 
-            self.datasets = config.get("datasets", {})
-            self.categories = config.get("categories", {})
-            self.download_methods = config.get("download_methods", {})
+            if not isinstance(config, dict):
+                display_error("Invalid dataset configuration format")
+                return
 
-        except (json.JSONDecodeError, FileNotFoundError) as e:
+            raw_datasets = config.get("datasets", {})
+            if not isinstance(raw_datasets, dict):
+                display_error("Invalid 'datasets' section in configuration")
+                return
+
+            self.datasets = {}
+            self._id_lookup = {}
+            for dataset_id, dataset_data in raw_datasets.items():
+                if not isinstance(dataset_data, dict):
+                    continue
+                entry = dict(dataset_data)
+                entry.setdefault("id", dataset_id)
+                self.datasets[dataset_id] = entry
+                self._id_lookup[dataset_id.upper()] = dataset_id
+
+            categories = config.get("categories", {})
+            self.categories = categories if isinstance(categories, dict) else {}
+            methods = config.get("download_methods", {})
+            self.download_methods = methods if isinstance(methods, dict) else {}
+
+        except (json.JSONDecodeError, FileNotFoundError, OSError) as e:
             display_error(f"Failed to load dataset configuration: {e}")
 
-    def get_dataset(self, dataset_id: str) -> Optional[Dict]:
-        """Get a specific dataset by ID."""
-        return self.datasets.get(dataset_id.upper())
+    def get_dataset(self, dataset_id: str) -> Optional[Dict[str, Any]]:
+        """Get a specific dataset by ID (case-insensitive)."""
+        if not dataset_id:
+            return None
+        canonical_id = self._id_lookup.get(dataset_id.upper())
+        if canonical_id and canonical_id in self.datasets:
+            return self.datasets[canonical_id]
+        # Fallback scan if self.datasets was populated or modified directly
+        target_upper = dataset_id.upper()
+        for key, dataset in self.datasets.items():
+            if key.upper() == target_upper:
+                return dataset
+        return None
 
     def list_datasets(
         self,
@@ -136,16 +180,7 @@ class DatasetManager:
             description = dataset.get("description", "")
 
             # Check if metadata is available
-            has_metadata_urls = bool(dataset.get("metadata_urls"))
-            has_metadata_files = bool(dataset.get("metadata_files"))
-            has_metadata_note = bool(dataset.get("metadata_note"))
-            has_metadata_command = bool(dataset.get("metadata_command"))
-            has_metadata = (
-                has_metadata_urls
-                or has_metadata_files
-                or has_metadata_note
-                or has_metadata_command
-            )
+            has_metadata = _has_metadata(dataset)
 
             auth_text = "[red]Yes[/red]" if auth_required else "[green]No[/green]"
             metadata_text = "[green]✓[/green]" if has_metadata else "[red]✗[/red]"
@@ -170,16 +205,7 @@ class DatasetManager:
         no_auth = total - auth_required
 
         # Count datasets with metadata
-        with_metadata = len(
-            [
-                d
-                for d in datasets.values()
-                if d.get("metadata_urls")
-                or d.get("metadata_files")
-                or d.get("metadata_note")
-                or d.get("metadata_command")
-            ]
-        )
+        with_metadata = len([d for d in datasets.values() if _has_metadata(d)])
         without_metadata = total - with_metadata
 
         console.print(
@@ -222,8 +248,8 @@ class DatasetManager:
         console.print(table)
 
     def validate_dataset_id(self, dataset_id: str) -> bool:
-        """Validate that a dataset ID exists."""
-        return dataset_id.upper() in self.datasets
+        """Validate that a dataset ID exists (case-insensitive)."""
+        return self.get_dataset(dataset_id) is not None
 
     def get_datasets_by_category(self, category: str) -> Dict[str, Dict]:
         """Get all datasets in a specific category."""
@@ -249,12 +275,12 @@ class DatasetManager:
             if not dataset.get("auth_required", False)
         }
 
-    def get_dataset_stats(self) -> Dict:
+    def get_dataset_stats(self) -> Dict[str, Any]:
         """Get statistics about the dataset collection."""
         total = len(self.datasets)
-        by_category = {}
+        by_category: Dict[str, int] = {}
         by_auth = {"required": 0, "not_required": 0}
-        by_method = {}
+        by_method: Dict[str, int] = {}
 
         for dataset in self.datasets.values():
             # Category stats

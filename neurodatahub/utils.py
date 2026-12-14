@@ -2,12 +2,13 @@
 
 import logging
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 from rich.console import Console
 from rich.panel import Panel
@@ -29,7 +30,6 @@ def get_dependency_status() -> Dict[str, bool]:
         "aria2c": "aria2c",
         "datalad": "datalad",
         "git": "git",
-        "firefox": "firefox",
     }
 
     status = {}
@@ -50,10 +50,12 @@ def display_dependency_status():
 
     installation_guides = {
         "awscli": "pip install awscli  OR  conda install -c conda-forge awscli",
-        "aria2c": "brew install aria2  OR  apt-get install aria2  OR  conda install -c conda-forge aria2",
+        "aria2c": (
+            "brew install aria2  OR  apt-get install aria2  OR  "
+            "conda install -c conda-forge aria2"
+        ),
         "datalad": "pip install datalad  OR  conda install -c conda-forge datalad",
         "git": "https://git-scm.com/downloads",
-        "firefox": "https://www.mozilla.org/firefox/",
     }
 
     for dep, is_available in status.items():
@@ -69,7 +71,8 @@ def display_dependency_status():
     if missing_deps:
         console.print(
             Panel(
-                f"[yellow]Warning:[/yellow] Some dependencies are missing: {', '.join(missing_deps)}\n"
+                f"[yellow]Warning:[/yellow] Some dependencies are missing: "
+                f"{', '.join(missing_deps)}\n"
                 "Some datasets may not be downloadable without these tools.",
                 title="Missing Dependencies",
             )
@@ -77,22 +80,23 @@ def display_dependency_status():
 
 
 def run_command(
-    command: str,
+    command: Union[str, List[str]],
     cwd: Optional[str] = None,
     capture_output: bool = False,
     timeout: Optional[int] = None,
     retries: int = 0,
 ) -> Tuple[int, str, str]:
-    """Run a shell command with enhanced error handling and retry logic."""
-    last_exception = None
+    """Run a command without shell invocation, with retry logic."""
+    cmd_args = shlex.split(command) if isinstance(command, str) else list(command)
+    last_exception: Optional[Exception] = None
 
     for attempt in range(retries + 1):
         try:
-            logger.debug(f"Running command (attempt {attempt + 1}): {command}")
+            logger.debug(f"Running command (attempt {attempt + 1}): {cmd_args}")
 
             result = subprocess.run(
-                command,
-                shell=True,
+                cmd_args,
+                shell=False,
                 cwd=cwd,
                 capture_output=capture_output,
                 text=True,
@@ -123,6 +127,30 @@ def run_command(
                 return 1, "", str(e)
 
     return 1, "", str(last_exception) if last_exception else "Command failed"
+
+
+def has_aws_credentials() -> bool:
+    """Return True if AWS CLI has valid configured credentials."""
+    if not check_dependency("aws"):
+        return False
+
+    returncode, stdout, _ = run_command(
+        ["aws", "configure", "list"], capture_output=True
+    )
+    if returncode != 0:
+        return False
+
+    key_status: Dict[str, bool] = {}
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        for key in ("access_key", "secret_key"):
+            if stripped.startswith(key):
+                key_status[key] = "<not set>" not in stripped
+
+    if "access_key" in key_status and "secret_key" in key_status:
+        return key_status["access_key"] and key_status["secret_key"]
+
+    return False
 
 
 def validate_path(path: str, create_if_missing: bool = True) -> bool:
@@ -238,9 +266,12 @@ def check_available_space(path: str, required_size: str) -> bool:
         else:
             return True
 
-        # Check available space
-        statvfs = os.statvfs(path)
-        available_bytes = statvfs.f_frsize * statvfs.f_bavail
+        # Check available space (cross-platform via shutil.disk_usage)
+        check_path = Path(path).resolve()
+        while not check_path.exists() and check_path != check_path.parent:
+            check_path = check_path.parent
+        usage = shutil.disk_usage(check_path)
+        available_bytes = usage.free
 
         if available_bytes < required_bytes:
             available_gb = available_bytes / (1024 * 1024 * 1024)
@@ -277,7 +308,7 @@ def display_welcome():
 
 This tool helps you download various neuroimaging datasets from different sources:
 * INDI datasets (no authentication required)
-* OpenNeuro datasets (no authentication required)  
+* OpenNeuro datasets (no authentication required)
 * Independent datasets (some require authentication)
 * ReproBrainChart datasets (requires git/datalad)
 * IDA-LONI datasets (requires interactive authentication)

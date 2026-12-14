@@ -5,7 +5,7 @@ Thank you for your interest in contributing to NeuroDataHub CLI! This guide will
 ## Development Setup
 
 ### Prerequisites
-- Python 3.8 or higher
+- Python 3.9 or higher
 - Git
 - (Optional) conda for environment management
 
@@ -75,12 +75,7 @@ pytest -s  # show print statements
 ```
 
 ### Pre-commit Hooks
-Install pre-commit hooks to automatically check code before commits:
-
-```bash
-pip install pre-commit
-pre-commit install
-```
+Lint and formatting checks run in CI (`.github/workflows/ci.yml`) via `flake8`, `mypy`, `black`, and `isort`, or locally via `make lint`.
 
 ## Types of Contributions
 
@@ -141,7 +136,7 @@ For feature requests, please include:
 #### Adding New Datasets
 To add a new dataset to the collection:
 
-1. **Update datasets.json**
+1. **Update `neurodatahub/data/datasets.json`**
    ```json
    {
      "NEW_DATASET": {
@@ -151,10 +146,11 @@ To add a new dataset to the collection:
        "size": "~XXX GB",
        "auth_required": true|false,
        "download_method": "aws_s3|aria2c|datalad|ida_loni",
-       "base_command": "command to download",
+       "source": {
+         "type": "openneuro|s3|http|datalad|ida_loni|manual"
+       },
        "website": "https://dataset-website.com",
-       "publication": "https://doi.org/...",
-       "additional_fields": "as needed"
+       "publication": "https://doi.org/..."
      }
    }
    ```
@@ -198,19 +194,23 @@ neurodatahub-cli/
 │   ├── downloader.py      # Download implementations
 │   ├── auth.py            # Authentication handlers
 │   ├── ida_flow.py        # IDA-LONI workflow
+│   ├── atlas.py           # Brain atlas management
+│   ├── feedback.py        # Feedback collection
+│   ├── state.py           # Local state management
+│   ├── telemetry.py       # Opt-in telemetry
 │   ├── utils.py           # Utility functions
-│   ├── config.py          # Configuration management
-│   ├── logging_config.py  # Logging setup
-│   └── exceptions.py      # Custom exceptions
-├── data/                  # Dataset configurations
-│   └── datasets.json      # Dataset metadata
+│   ├── validation.py      # Catalogue validation
+│   ├── logging_config.py  # Per-download logging
+│   └── data/              # Bundled JSON & atlas CSV data
+│       ├── datasets.json
+│       ├── atlases.json
+│       └── atlases/
 ├── tests/                 # Test suite
 │   ├── unit/              # Unit tests
 │   ├── integration/       # Integration tests
 │   └── conftest.py        # Test configuration
 ├── docs/                  # Documentation
-│   ├── examples/          # Usage examples
-│   └── tutorials/         # Tutorials
+│   └── examples/          # Usage examples
 └── scripts/               # Development scripts
 ```
 

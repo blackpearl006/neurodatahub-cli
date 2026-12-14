@@ -8,10 +8,10 @@ NeuroDataHub CLI is a command-line tool for downloading 39 neuroimaging datasets
 
 **Key stats:**
 - Package name: `neurodatahub-cli`
-- Python versions: 3.8+
+- Python versions: 3.9+
 - Entry point: `neurodatahub.cli:main`
-- Current version: 1.0.3 (tracked in `pyproject.toml`)
-- Datasets: 39 (87.2% with metadata)
+- Current version: 1.1.0 (tracked in `pyproject.toml`)
+- Datasets: 39
 - Brain Atlases: 10 (from BrainGraph R package)
 
 ## Development Commands
@@ -101,7 +101,7 @@ The codebase uses a manager pattern with global singleton instances for differen
    - Global instance: `download_manager`
 
 3. **AuthManager** (`neurodatahub/auth.py`) - Manages authentication workflows
-   - Implements authenticator classes for different auth types (AWS, manual, Selenium-based)
+   - Implements authenticator classes for different auth types (AWS, manual, HCP, CamCAN)
    - Each authenticator inherits from `BaseAuthenticator`
    - Global instance: `auth_manager`
 
@@ -112,12 +112,11 @@ The codebase uses a manager pattern with global singleton instances for differen
 ### Key Architecture Patterns
 
 **Dataset Configuration File Path Resolution:**
-The DatasetManager tries multiple paths to find `datasets.json` (development, installed package, current directory):
+The DatasetManager tries multiple paths to find `datasets.json` (installed package or repo checkout):
 ```python
 possible_paths = [
-    Path(__file__).parent.parent / "data" / "datasets.json",  # Development
-    Path(__file__).parent / "data" / "datasets.json",         # Installed package
-    Path("data") / "datasets.json"                            # Current directory
+    Path(__file__).parent / "data" / "datasets.json",
+    Path("neurodatahub") / "data" / "datasets.json",
 ]
 ```
 
@@ -143,8 +142,8 @@ Located in `neurodatahub/data/datasets.json`, each dataset entry includes:
 - `description`: Dataset description
 - `size`: Approximate size (e.g., "~2TB")
 - `auth_required`: Boolean
-- `download_method`: aws_s3, aws_credentials, aria2c, datalad, or ida_loni
-- `base_command`: The actual download command template
+- `download_method`: aws_s3, aws_credentials, aria2c, datalad, ida_loni, or special
+- `source`: Structured source object (`type`: `openneuro`, `s3`, `http`, `datalad`, `ida_loni`, or `manual`)
 - `website`: Dataset homepage
 - `publication`: DOI or publication link (optional)
 
@@ -152,29 +151,29 @@ Located in `neurodatahub/data/datasets.json`, each dataset entry includes:
 
 ### Package Data Inclusion
 
-The `datasets.json` file must be included in the package. This is configured in `pyproject.toml`:
+The `datasets.json`, `atlases.json`, and atlas CSV files must be included in the package. This is configured in `pyproject.toml`:
 ```toml
 [tool.setuptools.package-data]
-neurodatahub = ["data/*.json"]
+neurodatahub = ["data/*.json", "data/atlases/*.csv"]
 ```
 
-And the file is located at: `neurodatahub/data/datasets.json` (note: NOT in the root `data/` directory).
+And the files live under `neurodatahub/data/` (there is no root `data/` directory).
 
 ### Download Method Implementations
 
-**AWS S3 Downloads:**
-- Replace placeholder ` .` in base_command with actual target path
-- Support `--no-sign-request` for public datasets
-- Check AWS credentials for private datasets
+**AWS S3 / OpenNeuro Downloads (`AwsS3Downloader`):**
+- Syncs directly into `target_path` (clean BIDS root for OpenNeuro)
+- Supports `--no-sign-request` for public datasets and `has_aws_credentials()` for private datasets
+- Fails explicitly if `aws s3 sync` exits 0 with 0 files downloaded
+- Fetches external `metadata_urls` (if configured) into `target_path/metadata/`
 
-**Aria2c Downloads:**
-- Some datasets use special handling (e.g., OASIS with multiple files)
-- Check for `base_command == "multiple_aria2c_downloads"` pattern
+**Aria2c Downloads (`Aria2cDownloader`):**
+- Reads one or more URLs from `source.urls` and passes `--continue=true --dir <target_path>`
+- Fetches external `metadata_urls` (if configured) into `target_path/metadata/`
 
-**DataLad Downloads:**
-- Change to target directory before executing commands
-- Parse multiple commands from `base_command` (split by ` && `)
-- Restore original working directory after completion
+**DataLad Downloads (`DataladDownloader`):**
+- Runs `datalad clone <repo> <target_path>` followed by `datalad get .` with `cwd=target_path`
+- Fetches `metadata_files` in-place inside `target_path` to preserve the BIDS root
 
 ### IDA-LONI Workflow
 
@@ -239,17 +238,13 @@ make validate-config
 **Runtime:**
 - click (CLI framework)
 - requests (HTTP downloads)
-- selenium (interactive auth)
 - tqdm (progress bars)
 - rich (rich console output)
-- colorama (cross-platform color)
-- pyyaml (config files)
 
 **Development:**
 - pytest, pytest-cov (testing)
 - black, isort (formatting)
-- flake8, mypy (linting)
-- pre-commit (git hooks)
+- flake8, mypy (linting, configured in `.flake8` and `pyproject.toml`; run in `.github/workflows/ci.yml`)
 - bandit (security)
 - build, twine (packaging)
 
@@ -261,7 +256,6 @@ make validate-config
 - `aria2c` (fast downloads)
 - `datalad` (DataLad datasets)
 - `git` (version control, DataLad)
-- `firefox` (Selenium auth)
 
 ## Error Handling and User Experience
 
@@ -317,10 +311,10 @@ neurodatahub atlas types
 
 ### Atlas Data Structure
 
-Atlases are stored in `neurodatahub/data/atlases/` and `data/atlases/`:
+Atlases are stored in `neurodatahub/data/atlases/`:
 - CSV files with MNI coordinates and region metadata
 - Columns: name, x.mni, y.mni, z.mni, lobe, hemi, index (+ additional metadata)
-- Configuration in `atlases.json`
+- Configuration in `neurodatahub/data/atlases.json`
 
 ### Atlas Manager
 
@@ -334,8 +328,8 @@ The `AtlasManager` class (`neurodatahub/atlas.py`) provides:
 
 ### Adding a New Atlas
 
-1. Add CSV file to `neurodatahub/data/atlases/` and `data/atlases/`
-2. Update `atlases.json` with atlas metadata:
+1. Add CSV file to `neurodatahub/data/atlases/`
+2. Update `neurodatahub/data/atlases.json` with atlas metadata:
    - name, num_rois, atlas_type, parcellation_type
    - description, suitable_for, age_range
    - reference, doi, columns

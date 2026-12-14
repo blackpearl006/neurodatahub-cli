@@ -23,7 +23,7 @@ A command-line interface for downloading neuroimaging datasets and brain atlases
 - ⚡ **Resume Support**: Interrupted downloads can be resumed
 - 🛡️ **Dependency Checking**: Validates required tools with helpful installation guidance
 - 🎯 **Filtering**: Filter datasets by category, authentication requirements, size, etc.
-- 📁 **Organized Output**: Separate anat/ and metadata/ folders for datasets
+- 📁 **Organized Output**: Downloads directly into the target BIDS-compatible root (with a `metadata/` subfolder only when external non-BIDS metadata files are fetched)
 
 ## Quick Start
 
@@ -133,9 +133,6 @@ conda install -c conda-forge aria2
 
 # DataLad (for RBC datasets)
 pip install datalad
-
-# Firefox (for interactive authentication)
-# Download from https://www.mozilla.org/firefox/
 ```
 
 ### Check Dependencies
@@ -358,10 +355,10 @@ On your first successful download, you'll be prompted to enable telemetry:
 neurodatahub pull HBN ./data/HBN
 
 # After download completes:
-# "Enable telemetry? [Y/n]:"
+# "Enable telemetry? [y/N]:"
 ```
 
-Choose **Y** to help us improve or **n** to disable. Your choice is saved locally.
+Choose **y** to help us improve or **N** (default) to disable. Your choice is saved locally.
 
 ### Feedback System
 
@@ -422,7 +419,7 @@ If you use NeuroDataHub CLI in your research, please cite:
   author={Ninad Aithal},
   year={2025},
   url={https://github.com/blackpearl006/neurodatahub-cli},
-  version={0.1.0}
+  version={1.1.0}
 }
 ```
 

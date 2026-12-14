@@ -1,10 +1,7 @@
 """Unit tests for datasets module."""
 
 import json
-from pathlib import Path
-from unittest.mock import MagicMock, mock_open, patch
-
-import pytest
+from unittest.mock import mock_open, patch
 
 from neurodatahub.datasets import DatasetManager
 
@@ -18,8 +15,11 @@ class TestDatasetManager:
         with open(datasets_file, "w") as f:
             json.dump(mock_datasets_config, f)
 
-        with patch("pathlib.Path.exists", return_value=True), patch(
-            "builtins.open", mock_open(read_data=json.dumps(mock_datasets_config))
+        with (
+            patch("pathlib.Path.exists", return_value=True),
+            patch(
+                "builtins.open", mock_open(read_data=json.dumps(mock_datasets_config))
+            ),
         ):
             manager = DatasetManager()
             assert len(manager.datasets) == 2
@@ -28,18 +28,21 @@ class TestDatasetManager:
 
     def test_init_file_not_found(self):
         """Test DatasetManager when datasets.json not found."""
-        with patch("pathlib.Path.exists", return_value=False), patch(
-            "neurodatahub.datasets.display_error"
-        ) as mock_error:
+        with (
+            patch("pathlib.Path.exists", return_value=False),
+            patch("neurodatahub.datasets.display_error") as mock_error,
+        ):
             manager = DatasetManager()
             assert manager.datasets == {}
             mock_error.assert_called_once()
 
     def test_init_invalid_json(self):
         """Test DatasetManager with invalid JSON."""
-        with patch("pathlib.Path.exists", return_value=True), patch(
-            "builtins.open", mock_open(read_data="invalid json")
-        ), patch("neurodatahub.datasets.display_error") as mock_error:
+        with (
+            patch("pathlib.Path.exists", return_value=True),
+            patch("builtins.open", mock_open(read_data="invalid json")),
+            patch("neurodatahub.datasets.display_error") as mock_error,
+        ):
             manager = DatasetManager()
             assert manager.datasets == {}
             mock_error.assert_called_once()
@@ -261,13 +264,14 @@ class TestEdgeCases:
             "categories": None,  # Should be dict
         }
 
-        with patch("pathlib.Path.exists", return_value=True), patch(
-            "builtins.open", mock_open(read_data=json.dumps(malformed_config))
+        with (
+            patch("pathlib.Path.exists", return_value=True),
+            patch("builtins.open", mock_open(read_data=json.dumps(malformed_config))),
+            patch("neurodatahub.datasets.display_error"),
         ):
             manager = DatasetManager()
-            # Should handle gracefully
-            assert manager.datasets == "not_a_dict"
-            assert manager.categories is None
+            # Should handle gracefully without crashing
+            assert manager.datasets == {}
 
     def test_search_with_special_characters(self, mock_dataset_manager):
         """Test search with special characters."""
@@ -325,3 +329,13 @@ class TestEdgeCases:
 
         result = manager.search_datasets("中文")
         assert len(result) == 1
+
+    def test_real_dataset_manager_case_insensitive_and_id_injection(self):
+        """Test real DatasetManager resolves mixed-case IDs and injects 'id'."""
+        manager = DatasetManager()
+        assert len(manager.datasets) == 39
+        for lookup in ("pixar", "Pixar", "PIXAR", "lexical", "camcan", "HBN"):
+            ds = manager.get_dataset(lookup)
+            assert ds is not None, f"Failed to look up {lookup}"
+            assert ds["id"] == lookup.upper()
+            assert manager.validate_dataset_id(lookup) is True

@@ -17,8 +17,8 @@ import platform
 import sys
 import time
 import uuid
-from datetime import datetime
-from typing import Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -29,7 +29,10 @@ from .state import get_state_manager
 logger = get_logger(__name__)
 
 # Telemetry endpoint (Google Apps Script)
-DEFAULT_TELEMETRY_ENDPOINT = "https://script.google.com/macros/s/AKfycbxvtanEmHq2UMUExNo5ELIy1qm0JSt9nRsaqNnFE9PwHHlRp-FDp7JDGlM8FijDkiHE/exec"
+DEFAULT_TELEMETRY_ENDPOINT = (
+    "https://script.google.com/macros/s/"
+    "AKfycbxvtanEmHq2UMUExNo5ELIy1qm0JSt9nRsaqNnFE9PwHHlRp-FDp7JDGlM8FijDkiHE/exec"
+)
 
 # Rate limiting: max 10 events per minute (tracked in-memory)
 _event_timestamps: List[float] = []
@@ -82,7 +85,6 @@ def _is_rate_limited() -> bool:
 
 def _record_event_timestamp() -> None:
     """Record timestamp of current event for rate limiting."""
-    global _event_timestamps
     _event_timestamps.append(time.time())
 
 
@@ -94,7 +96,10 @@ def _get_system_info() -> Dict[str, str]:
     """
     return {
         "os": platform.system(),  # e.g., "Linux", "Darwin", "Windows"
-        "python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+        "python": (
+            f"{sys.version_info.major}.{sys.version_info.minor}"
+            f".{sys.version_info.micro}"
+        ),
         "cli_version": __version__,
     }
 
@@ -120,7 +125,7 @@ def _build_download_event_payload(
     """
     payload = {
         "type": "download",
-        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "dataset": dataset_name,
         "succeeded": succeeded,
         "metadata_received": metadata_received,
@@ -162,6 +167,15 @@ def _send_telemetry_event(
         )
 
         if response.status_code == 200:
+            try:
+                body = response.json()
+                if isinstance(body, dict) and body.get("status") == "error":
+                    logger.debug(
+                        f"Telemetry backend returned error: {body.get('reason')}"
+                    )
+                    return False
+            except Exception:
+                pass
             logger.debug("Telemetry event sent successfully")
             return True
         elif response.status_code == 429:
@@ -239,7 +253,7 @@ def record_download_event(
         logger.debug(f"Error in record_download_event: {e} (continuing...)")
 
 
-def get_telemetry_status() -> Dict[str, any]:
+def get_telemetry_status() -> Dict[str, Any]:
     """Get current telemetry status.
 
     Returns:

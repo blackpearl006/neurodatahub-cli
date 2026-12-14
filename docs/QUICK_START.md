@@ -63,7 +63,7 @@ Let's download a small dataset that doesn't require authentication:
 # Create a directory for your data
 mkdir ~/neurodatahub_data
 
-# Download the IXI dataset (small, ~12GB)
+# Download the IXI dataset (small, ~4.8GB)
 neurodatahub pull IXI ~/neurodatahub_data/IXI
 
 # Or use the alternative syntax
@@ -118,8 +118,8 @@ neurodatahub pull IXI ~/neurodatahub_data/IXI --force
 - `Pixar` - Movie watching fMRI (120GB)
 
 **Independent Datasets**:
-- `IXI` - Imperial College London (12GB) - **Good for testing**
-- `OASIS1` - Aging study (8GB) - **Good for testing**
+- `IXI` - Imperial College London (4.8GB) - **Good for testing**
+- `OASIS1` - Aging study (18GB) - **Good for testing**
 
 ### 🔐 Authentication Required
 
@@ -129,58 +129,6 @@ neurodatahub pull IXI ~/neurodatahub_data/IXI --force
 **Interactive Authentication (IDA-LONI)**:
 - `ADNI` - Alzheimer's Disease study (5TB)
 - `PPMI` - Parkinson's study (3TB)
-
-## Configuration
-
-Create a configuration file for personalized settings:
-
-```bash
-# The CLI will create a default config file at:
-# ~/.neurodatahub/config.yml
-
-# View current configuration
-neurodatahub config show
-
-# Edit common settings
-neurodatahub config set general.default_download_path ~/my_data
-neurodatahub config set download.verify_checksums true
-```
-
-## Troubleshooting
-
-### Missing Dependencies
-```bash
-# Install AWS CLI
-pip install awscli
-
-# Install aria2 (fast downloader)
-brew install aria2  # macOS
-apt install aria2   # Ubuntu/Debian
-
-# Install DataLad (for Git-based datasets)
-pip install datalad
-```
-
-### Download Failures
-```bash
-# Check system status
-neurodatahub check
-
-# Try with debug logging
-neurodatahub --debug pull DATASET_ID ~/path
-
-# Resume interrupted downloads (most tools support this)
-neurodatahub pull DATASET_ID ~/path  # Re-run the same command
-```
-
-### Authentication Issues
-```bash
-# For AWS datasets, configure credentials
-aws configure
-
-# For IDA-LONI datasets, the CLI will guide you through the process
-neurodatahub pull ADNI ~/data/ADNI  # Follow interactive prompts
-```
 
 ## Getting Help
 

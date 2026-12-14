@@ -9,8 +9,8 @@ This module implements a streamlined feedback system with:
 """
 
 import json
-from datetime import datetime
-from typing import Dict, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 import requests
 from rich.console import Console
@@ -159,7 +159,7 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
         "\n[bold]Optional Research Context[/bold] [dim](all fields optional)[/dim]"
     )
 
-    feedback_data = {}
+    feedback_data: Dict[str, str] = {}
 
     try:
         # Career stage
@@ -178,7 +178,7 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
             choices=["1", "2", "3", "4", "5", "6", "7", "8"],
             default="8",
         )
-        stage_map = {
+        stage_map: Dict[str, Optional[str]] = {
             "1": "BSc/Undergrad",
             "2": "Masters",
             "3": "PhD",
@@ -188,8 +188,9 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
             "7": "Other",
             "8": None,
         }
-        if stage_map[stage]:
-            feedback_data["career_stage"] = stage_map[stage]
+        selected_stage = stage_map[stage]
+        if selected_stage is not None:
+            feedback_data["career_stage"] = selected_stage
 
         # Years of experience
         console.print("\n[cyan]Years of experience with neuroimaging:[/cyan]")
@@ -202,15 +203,16 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
         years = Prompt.ask(
             "Select experience", choices=["1", "2", "3", "4", "5"], default="5"
         )
-        years_map = {
+        years_map: Dict[str, Optional[str]] = {
             "1": "<1 year",
             "2": "1-3 years",
             "3": "3-5 years",
             "4": "5+ years",
             "5": None,
         }
-        if years_map[years]:
-            feedback_data["experience_years"] = years_map[years]
+        selected_years = years_map[years]
+        if selected_years is not None:
+            feedback_data["experience_years"] = selected_years
 
         # Research area
         console.print("\n[cyan]Primary research area:[/cyan]")
@@ -225,7 +227,7 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
         area = Prompt.ask(
             "Select area", choices=["1", "2", "3", "4", "5", "6", "7"], default="7"
         )
-        area_map = {
+        area_map: Dict[str, Optional[str]] = {
             "1": "Neuroscience",
             "2": "Psychology",
             "3": "CS/AI/ML",
@@ -234,8 +236,9 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
             "6": "Other",
             "7": None,
         }
-        if area_map[area]:
-            feedback_data["research_area"] = area_map[area]
+        selected_area = area_map[area]
+        if selected_area is not None:
+            feedback_data["research_area"] = selected_area
 
         # Usage type
         console.print("\n[cyan]Primary use case:[/cyan]")
@@ -250,7 +253,7 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
         usage = Prompt.ask(
             "Select use case", choices=["1", "2", "3", "4", "5", "6", "7"], default="7"
         )
-        usage_map = {
+        usage_map: Dict[str, Optional[str]] = {
             "1": "Teaching",
             "2": "Research",
             "3": "Clinical",
@@ -259,8 +262,9 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
             "6": "Other",
             "7": None,
         }
-        if usage_map[usage]:
-            feedback_data["use_case"] = usage_map[usage]
+        selected_usage = usage_map[usage]
+        if selected_usage is not None:
+            feedback_data["use_case"] = selected_usage
 
         # Institution (optional text)
         console.print(
@@ -272,7 +276,8 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
 
         # GitHub link (optional text)
         console.print(
-            "\n[cyan]GitHub issue or repo link (optional):[/cyan] [dim]Press Enter to skip[/dim]"
+            "\n[cyan]GitHub issue or repo link (optional):[/cyan] "
+            "[dim]Press Enter to skip[/dim]"
         )
         github = Prompt.ask("GitHub link", default="").strip()
         if github:
@@ -286,14 +291,16 @@ def _get_detailed_feedback_selections() -> Dict[str, str]:
     return feedback_data
 
 
-def _show_optional_log_analysis_prompt(log_file_path: Optional[str]) -> None:
+def _show_optional_log_analysis_prompt(
+    log_file_path: Optional[str],
+) -> Optional[Dict[str, Any]]:
     """Show optional manual log analysis prompt after feedback is sent.
 
     Args:
         log_file_path: Path to download log file
     """
     if not log_file_path:
-        return
+        return None
 
     log_prompt = f"""
 [bold cyan]Optional: Include Log Analysis (for power users)[/bold cyan]
@@ -341,9 +348,11 @@ Press Enter twice when done (or just press Enter to skip):
     # Try to parse JSON
     log_text = "\n".join(log_lines).strip()
     try:
-        log_summary = json.loads(log_text)
+        parsed = json.loads(log_text)
         console.print("[green]✓ Log analysis received![/green]")
-        return log_summary
+        if isinstance(parsed, dict):
+            return parsed
+        return {"value": parsed}
     except json.JSONDecodeError:
         console.print("[yellow]⚠ Could not parse JSON, storing as plain text[/yellow]")
         return {"text": log_text[:1000]}
@@ -366,9 +375,9 @@ def _build_feedback_payload(
     Returns:
         Feedback event payload
     """
-    payload = {
+    payload: Dict[str, Any] = {
         "type": "feedback",
-        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "feedback_level": detail_level,
         "feedback_rating": rating,
     }
@@ -382,13 +391,18 @@ def _build_feedback_payload(
 
     # Add log summary if available
     if log_summary:
-        # Only include summary, counts, and categories (not full excerpt for bandwidth)
-        payload["log_analysis"] = {
-            "summary": log_summary["summary"],
-            "total_errors": log_summary["total_errors"],
-            "total_warnings": log_summary["total_warnings"],
-            "error_counts": log_summary["error_counts"],
-        }
+        if all(
+            k in log_summary
+            for k in ("summary", "total_errors", "total_warnings", "error_counts")
+        ):
+            payload["log_analysis"] = {
+                "summary": log_summary["summary"],
+                "total_errors": log_summary["total_errors"],
+                "total_warnings": log_summary["total_warnings"],
+                "error_counts": log_summary["error_counts"],
+            }
+        else:
+            payload["log_analysis"] = log_summary
 
     return payload
 
@@ -417,6 +431,15 @@ def _send_feedback_event(
         )
 
         if response.status_code == 200:
+            try:
+                body = response.json()
+                if isinstance(body, dict) and body.get("status") == "error":
+                    logger.warning(
+                        f"Feedback backend returned error: {body.get('reason')}"
+                    )
+                    return False
+            except Exception:
+                pass
             logger.debug("Feedback event sent successfully")
             return True
         else:
@@ -442,8 +465,8 @@ def maybe_prompt_feedback(force: bool = False, endpoint: Optional[str] = None) -
     2. Shows privacy notice inline with rating choices (every 100 days)
     3. Gets feedback rating (choosing a rating = implicit consent)
     4. Optionally collects detailed context with rich selections
-    5. Automatically analyzes recent log file (if available)
-    6. Sends feedback to backend
+    5. Sends feedback to backend
+    6. Optionally prompts user to paste a log analysis summary as follow-up
 
     Args:
         force: Force prompt regardless of schedule
@@ -512,7 +535,9 @@ def maybe_prompt_feedback(force: bool = False, endpoint: Optional[str] = None) -
             if log_summary:
                 follow_up_payload = {
                     "type": "feedback_log_followup",
-                    "timestamp": datetime.utcnow().isoformat() + "Z",
+                    "timestamp": datetime.now(timezone.utc)
+                    .isoformat()
+                    .replace("+00:00", "Z"),
                     "original_rating": rating,
                     "log_analysis": log_summary,
                 }
