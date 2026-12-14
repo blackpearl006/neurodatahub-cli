@@ -27,13 +27,18 @@ def temp_dir():
 def sample_dataset():
     """Provide a sample dataset configuration for testing."""
     return {
+        "id": "TEST_DS",
         "name": "Test Dataset",
         "category": "test",
         "description": "A test dataset for unit testing",
         "size": "~100MB",
         "auth_required": False,
         "download_method": "aws_s3",
-        "base_command": "aws s3 sync --no-sign-request s3://test-bucket/data/ .",
+        "source": {
+            "type": "s3",
+            "uri": "s3://test-bucket/data/",
+            "no_sign_request": True,
+        },
         "website": "https://example.com/dataset",
     }
 
@@ -42,13 +47,18 @@ def sample_dataset():
 def sample_auth_dataset():
     """Provide a sample dataset requiring authentication."""
     return {
+        "id": "TEST_AUTH_DS",
         "name": "Test Auth Dataset",
         "category": "test",
         "description": "A test dataset requiring authentication",
         "size": "~500MB",
         "auth_required": True,
         "download_method": "aws_credentials",
-        "base_command": "aws s3 sync s3://private-bucket/data/ .",
+        "source": {
+            "type": "s3",
+            "uri": "s3://private-bucket/data/",
+            "no_sign_request": False,
+        },
         "website": "https://example.com/auth-dataset",
     }
 
@@ -57,13 +67,17 @@ def sample_auth_dataset():
 def sample_ida_dataset():
     """Provide a sample IDA-LONI dataset."""
     return {
+        "id": "TEST_IDA_DS",
         "name": "Test IDA Dataset",
         "category": "ida",
         "description": "A test IDA-LONI dataset",
         "size": "~1GB",
         "auth_required": True,
         "download_method": "ida_loni",
-        "base_command": "ida_interactive_flow",
+        "source": {
+            "type": "ida_loni",
+            "ida_url": "https://ida.loni.usc.edu/login.jsp?project=TEST",
+        },
         "website": "https://ida.loni.usc.edu/",
         "ida_url": "https://ida.loni.usc.edu/login.jsp?project=TEST",
     }
@@ -81,7 +95,11 @@ def mock_datasets_config():
                 "size": "~100MB",
                 "auth_required": False,
                 "download_method": "aws_s3",
-                "base_command": "aws s3 sync --no-sign-request s3://test1/ .",
+                "source": {
+                    "type": "s3",
+                    "uri": "s3://test1/",
+                    "no_sign_request": True,
+                },
                 "website": "https://example.com/test1",
             },
             "TEST2": {
@@ -91,7 +109,11 @@ def mock_datasets_config():
                 "size": "~200MB",
                 "auth_required": True,
                 "download_method": "aws_credentials",
-                "base_command": "aws s3 sync s3://test2/ .",
+                "source": {
+                    "type": "s3",
+                    "uri": "s3://test2/",
+                    "no_sign_request": False,
+                },
                 "website": "https://example.com/test2",
             },
         },
@@ -162,20 +184,23 @@ def mock_selenium():
 @pytest.fixture
 def mock_user_input():
     """Mock user input functions."""
-    with patch("neurodatahub.utils.get_user_input") as mock_input, patch(
-        "neurodatahub.utils.get_confirmation"
-    ) as mock_confirm:
+    with (
+        patch("neurodatahub.utils.get_user_input") as mock_input,
+        patch("neurodatahub.utils.get_confirmation") as mock_confirm,
+    ):
         mock_input.return_value = "test_input"
         mock_confirm.return_value = True
         yield mock_input, mock_confirm
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def mock_console():
-    """Mock rich console to avoid output during tests."""
-    with patch("neurodatahub.utils.console") as mock, patch(
-        "neurodatahub.cli.console"
-    ) as mock_cli, patch("neurodatahub.datasets.console") as mock_datasets:
+    """Mock rich console when explicitly requested by tests."""
+    with (
+        patch("neurodatahub.utils.console") as mock,
+        patch("neurodatahub.cli.console"),
+        patch("neurodatahub.datasets.console"),
+    ):
         yield mock
 
 
@@ -314,27 +339,23 @@ def mock_dataset_manager():
     return MockDatasetManager
 
 
-@pytest.fixture
-def integration_setup(temp_dir, mock_datasets_config):
-    """Setup for integration tests."""
-    # Create test datasets.json
-    datasets_file = temp_dir / "datasets.json"
-    with open(datasets_file, "w") as f:
-        json.dump(mock_datasets_config, f)
-
-    # Skip tests requiring this fixture
-    pytest.skip("Skipping integration test - requires get_config_path function")
-
-
 @pytest.fixture(autouse=True)
-def reset_global_state():
-    """Reset global state manager before each test to ensure isolation."""
-    # Reset global state manager singleton
+def isolate_state_and_logs(tmp_path):
+    """Isolate StateManager and download log directories to tmp_path for every test."""
     import neurodatahub.state as state_module
+    from neurodatahub.state import StateManager
 
-    state_module._state_manager_instance = None
+    state_file = tmp_path / "state.json"
+    isolated_state = StateManager(state_file=state_file)
+    state_module._state_manager_instance = isolated_state
 
-    yield
+    with (
+        patch(
+            "neurodatahub.cli.setup_download_logger",
+            side_effect=lambda ds_id: str(tmp_path / f"{ds_id}.log"),
+        ),
+        patch("neurodatahub.cli.close_download_logger"),
+    ):
+        yield isolated_state
 
-    # Clean up after test
     state_module._state_manager_instance = None

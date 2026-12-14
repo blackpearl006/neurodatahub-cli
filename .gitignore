@@ -1,10 +1,21 @@
-
 # Build artifacts
 build/
 dist/
 *.egg-info/
 
-# Generated files
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Test, coverage & lint caches
 .coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+
+# Generated & OS files
 .Rhistory
 .DS_Store
+pypeline.log

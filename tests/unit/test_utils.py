@@ -1,8 +1,5 @@
 """Unit tests for utils module."""
 
-import os
-import subprocess
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,6 +12,7 @@ from neurodatahub.utils import (
     get_confirmation,
     get_dependency_status,
     get_user_input,
+    has_aws_credentials,
     run_command,
     validate_path,
 )
@@ -37,20 +35,21 @@ class TestDependencyChecking:
         """Test getting status when all dependencies are available."""
         with patch("neurodatahub.utils.check_dependency", return_value=True):
             status = get_dependency_status()
-            expected_deps = ["awscli", "aria2c", "datalad", "git", "firefox"]
+            expected_deps = ["awscli", "aria2c", "datalad", "git"]
+            assert set(status.keys()) == set(expected_deps)
             assert all(status[dep] for dep in expected_deps)
 
     def test_get_dependency_status_some_missing(self):
         """Test getting status when some dependencies are missing."""
 
         def mock_check(cmd):
-            return cmd not in ["aria2c", "firefox"]
+            return cmd not in ["aria2c", "datalad"]
 
         with patch("neurodatahub.utils.check_dependency", side_effect=mock_check):
             status = get_dependency_status()
             assert status["awscli"] is True
             assert status["aria2c"] is False
-            assert status["firefox"] is False
+            assert status["datalad"] is False
 
 
 class TestCommandExecution:
@@ -116,8 +115,9 @@ class TestPathValidation:
 
     def test_validate_path_no_permission(self, temp_dir):
         """Test path validation with no write permission."""
-        with patch("os.access", return_value=False), patch(
-            "neurodatahub.utils.console"
+        with (
+            patch("os.access", return_value=False),
+            patch("neurodatahub.utils.console"),
         ):
             assert validate_path(str(temp_dir)) is False
 
@@ -125,9 +125,12 @@ class TestPathValidation:
         """Test path creation with permission error."""
         new_path = temp_dir / "restricted"
 
-        with patch(
-            "pathlib.Path.mkdir", side_effect=PermissionError("Permission denied")
-        ), patch("neurodatahub.utils.console"):
+        with (
+            patch(
+                "pathlib.Path.mkdir", side_effect=PermissionError("Permission denied")
+            ),
+            patch("neurodatahub.utils.console"),
+        ):
             assert validate_path(str(new_path), create_if_missing=True) is False
 
 
@@ -193,24 +196,21 @@ class TestUtilityFunctions:
     def test_format_size_empty(self):
         """Test formatting empty size."""
         assert format_size("") == ""
-        assert format_size(None) == None
+        assert format_size(None) is None
 
     def test_check_available_space_sufficient(self, temp_dir):
         """Test checking available space when sufficient."""
-        with patch("os.statvfs") as mock_statvfs:
-            mock_statvfs.return_value = MagicMock()
-            mock_statvfs.return_value.f_frsize = 4096
-            mock_statvfs.return_value.f_bavail = 1000000  # ~4GB available
-
+        usage = MagicMock(free=4 * 1024 * 1024 * 1024)
+        with patch("shutil.disk_usage", return_value=usage):
             assert check_available_space(str(temp_dir), "~1GB") is True
 
     def test_check_available_space_insufficient(self, temp_dir):
         """Test checking available space when insufficient."""
-        with patch("os.statvfs") as mock_statvfs, patch("neurodatahub.utils.console"):
-            mock_statvfs.return_value = MagicMock()
-            mock_statvfs.return_value.f_frsize = 4096
-            mock_statvfs.return_value.f_bavail = 100  # ~400KB available
-
+        usage = MagicMock(free=400 * 1024)
+        with (
+            patch("shutil.disk_usage", return_value=usage),
+            patch("neurodatahub.utils.console"),
+        ):
             assert check_available_space(str(temp_dir), "~1GB") is False
 
     def test_check_available_space_invalid_size(self, temp_dir):
@@ -220,8 +220,35 @@ class TestUtilityFunctions:
 
     def test_check_available_space_os_error(self, temp_dir):
         """Test checking available space with OS error."""
-        with patch("os.statvfs", side_effect=OSError("Permission denied")):
+        with patch("shutil.disk_usage", side_effect=OSError("Permission denied")):
             assert check_available_space(str(temp_dir), "~1GB") is True
+
+    def test_has_aws_credentials_not_set(self):
+        """Test has_aws_credentials returns False when keys show <not set>."""
+        aws_out = (
+            "      Name                    Value             Type    Location\n"
+            "   profile                <not set>             None    None\n"
+            "access_key                <not set>             None    None\n"
+            "secret_key                <not set>             None    None\n"
+        )
+        with (
+            patch("neurodatahub.utils.check_dependency", return_value=True),
+            patch("neurodatahub.utils.run_command", return_value=(0, aws_out, "")),
+        ):
+            assert has_aws_credentials() is False
+
+    def test_has_aws_credentials_configured(self):
+        """Test has_aws_credentials returns True when both keys are set."""
+        aws_out = (
+            "   profile                <not set>             None    None\n"
+            "access_key     ****************ABCD      config-file    ~/.aws/creds\n"
+            "secret_key     ****************WXYZ      config-file    ~/.aws/creds\n"
+        )
+        with (
+            patch("neurodatahub.utils.check_dependency", return_value=True),
+            patch("neurodatahub.utils.run_command", return_value=(0, aws_out, "")),
+        ):
+            assert has_aws_credentials() is True
 
 
 class TestDatasetInfoDisplay:
@@ -286,8 +313,9 @@ class TestEdgeCases:
         ]
 
         for input_val, expected in test_cases:
-            with patch("builtins.input", return_value=input_val), patch(
-                "neurodatahub.utils.console"
+            with (
+                patch("builtins.input", return_value=input_val),
+                patch("neurodatahub.utils.console"),
             ):
                 result = get_confirmation("Test?", default=False)
                 assert (

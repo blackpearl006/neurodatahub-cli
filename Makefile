@@ -89,7 +89,7 @@ security:
 # Validation
 validate-config:
 	@echo "🔍 Validating datasets configuration..."
-	@python -c "from neurodatahub.validation import validate_datasets_config; from pathlib import Path; valid, issues = validate_datasets_config(Path('data/datasets.json')); print('✅ Config valid' if valid else '❌ Config issues found:'); [print(f'  • {issue}') for issue in issues]; exit(0 if valid else 1)"
+	@python -c "from neurodatahub.validation import validate_datasets_config; from pathlib import Path; valid, issues = validate_datasets_config(Path('neurodatahub/data/datasets.json')); print('✅ Config valid' if valid else '❌ Config issues found:'); [print(f'  • {issue}') for issue in issues]; exit(0 if valid else 1)"
 
 validate-docs:
 	@echo "📚 Validating documentation..."

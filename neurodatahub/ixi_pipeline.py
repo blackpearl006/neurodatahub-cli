@@ -1,4 +1,4 @@
-"""Simple end-to-end IXI T1w pipeline: Nipoppy init, download, Clinica BIDS, and curation."""
+"""End-to-end IXI T1w pipeline: Nipoppy init, download, Clinica BIDS, and curation."""
 
 import importlib.util
 import shutil
@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Union
 
 import requests
 
-from .exceptions import DependencyError, DownloadError, PipelineError
 from .utils import check_dependency, display_info, display_success
 
 IXI_DATASET_ID = "IXI"
@@ -19,6 +18,26 @@ IXI_CLINICAL_FILENAME = "IXI.xls"
 IXI_T1_URL = "https://biomedic.doc.ic.ac.uk/brain-development/downloads/IXI/IXI-T1.tar"
 IXI_XLS_URL = "https://biomedic.doc.ic.ac.uk/brain-development/downloads/IXI/IXI.xls"
 PIPELINE_INSTALL_COMMAND = 'pip install "neurodatahub-cli[pipeline]"'
+
+
+class PipelineError(Exception):
+    """Raised when an end-to-end curation/BIDS pipeline step fails."""
+
+
+class DownloadError(PipelineError):
+    """Raised when a pipeline download fails."""
+
+
+class DependencyError(PipelineError):
+    """Raised when a required external pipeline dependency is missing."""
+
+    def __init__(self, dependency: str, suggestion: str = "") -> None:
+        self.dependency = dependency
+        self.suggestion = suggestion
+        message = f"Required dependency '{dependency}' not found"
+        if suggestion:
+            message += f". {suggestion}"
+        super().__init__(message)
 
 
 def require_pipeline_deps() -> None:
@@ -31,19 +50,29 @@ def require_pipeline_deps() -> None:
     if missing:
         raise DependencyError(
             ", ".join(missing),
-            suggestion=f"Install with: {PIPELINE_INSTALL_COMMAND} (requires Python 3.10-3.13)",
+            suggestion=(
+                f"Install with: {PIPELINE_INSTALL_COMMAND} "
+                "(requires Python 3.10-3.13)"
+            ),
         )
 
 
 def _download_with_requests(url: str, dest: Path) -> None:
-    """Stream-download a URL to ``dest``."""
+    """Stream-download a URL to ``dest`` atomically using a temporary .part file."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    response = requests.get(url, stream=True, timeout=60)
-    response.raise_for_status()
-    with open(dest, "wb") as handle:
-        for chunk in response.iter_content(chunk_size=1024 * 64):
-            if chunk:
-                handle.write(chunk)
+    tmp_path = dest.with_name(dest.name + ".part")
+    try:
+        response = requests.get(url, stream=True, timeout=60)
+        response.raise_for_status()
+        with open(tmp_path, "wb") as handle:
+            for chunk in response.iter_content(chunk_size=1024 * 64):
+                if chunk:
+                    handle.write(chunk)
+        tmp_path.replace(dest)
+    except requests.RequestException as exc:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise DownloadError(f"Failed downloading {url}: {exc}") from exc
 
 
 def download_ixi(study_dir: Union[str, Path]) -> None:
@@ -86,7 +115,7 @@ def download_ixi(study_dir: Union[str, Path]) -> None:
 
 
 def extract_ixi_tar(tar_path: Union[str, Path], scratch_dir: Union[str, Path]) -> Path:
-    """Extract ``IXI-T1.tar`` into ``<scratch_dir>/ixi_raw/IXI-T1/`` keeping original names."""
+    """Extract ``IXI-T1.tar`` into ``<scratch_dir>/ixi_raw/IXI-T1/``."""
     archive = Path(tar_path)
     if not archive.is_file():
         raise PipelineError(f"IXI archive not found: {archive}")
@@ -97,11 +126,29 @@ def extract_ixi_tar(tar_path: Union[str, Path], scratch_dir: Union[str, Path]) -
         shutil.rmtree(modality_dir)
     modality_dir.mkdir(parents=True, exist_ok=True)
 
-    with tarfile.open(archive, "r:*") as tar:
-        if hasattr(tarfile, "data_filter"):
-            tar.extractall(modality_dir, filter="data")
-        else:
-            tar.extractall(modality_dir)
+    try:
+        dest_root = modality_dir.resolve()
+        with tarfile.open(archive, "r:*") as tar:
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(modality_dir, filter="data")
+            else:
+                safe_members = []
+                for member in tar.getmembers():
+                    if member.issym() or member.islnk():
+                        raise PipelineError(
+                            f"Unsafe link in IXI archive: {member.name}"
+                        )
+                    target = (dest_root / member.name).resolve()
+                    try:
+                        target.relative_to(dest_root)
+                    except ValueError as exc:
+                        raise PipelineError(
+                            f"Unsafe path in IXI archive: {member.name}"
+                        ) from exc
+                    safe_members.append(member)
+                tar.extractall(modality_dir, members=safe_members)  # nosec B202
+    except (tarfile.TarError, OSError) as exc:
+        raise PipelineError(f"Failed to extract IXI archive {archive}: {exc}") from exc
 
     return raw_dir
 
@@ -136,8 +183,10 @@ def run_clinica_ixi_to_bids(raw_dir: Path, bids_dir: Path, clinical_dir: Path) -
         (bids_dir / "README.md").unlink()
 
 
+# Note: Manual manifest generation from bids/ is a temporary bridge until
+# Nipoppy's auto-manifest PR lands.
 def update_nipoppy_from_bids(study_dir: Path) -> Any:
-    """Write ``manifest.tsv`` from ``bids/``, update curation status, and print status."""
+    """Write ``manifest.tsv`` from ``bids/`` and update Nipoppy curation status."""
     from nipoppy.layout import DatasetLayout
     from nipoppy.tabular.manifest import Manifest
     from nipoppy.workflows.dataset_status import StatusWorkflow
@@ -152,8 +201,12 @@ def update_nipoppy_from_bids(study_dir: Path) -> Any:
     }
 
     for sub_dir in sorted(Path(layout.dpath_bids).glob("sub-*")):
+        if not sub_dir.is_dir():
+            continue
         participant_id = sub_dir.name[len("sub-") :]
         for ses_dir in sorted(sub_dir.glob("ses-*")):
+            if not ses_dir.is_dir():
+                continue
             session_id = ses_dir.name[len("ses-") :]
             datatypes = sorted(
                 d.name for d in ses_dir.iterdir() if d.is_dir() and any(d.iterdir())
@@ -178,6 +231,8 @@ def bidsify_ixi_study(study_dir: Union[str, Path], delete_archive: bool = False)
     from nipoppy.layout import DatasetLayout
 
     root = Path(study_dir).resolve()
+    if not (root / ".nipoppy").exists():
+        raise PipelineError(f"Not a Nipoppy study (missing .nipoppy directory): {root}")
     layout = DatasetLayout(root)
     tar_path = Path(layout.dpath_downloads) / IXI_TAR_FILENAME
     clinical_dir = Path(layout.dpath_src_tabular)

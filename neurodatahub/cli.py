@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from typing import Optional
 
 import click
 from rich.console import Console
@@ -12,11 +13,13 @@ from .atlas import atlas_manager
 from .auth import auth_manager
 from .datasets import dataset_manager
 from .downloader import download_manager
-from .exceptions import DependencyError, DownloadError, PipelineError
 from .feedback import maybe_prompt_feedback
 from .ida_flow import run_ida_workflow
 from .ixi_pipeline import (
     IXI_DATASET_ID,
+    DependencyError,
+    DownloadError,
+    PipelineError,
     bidsify_ixi_study,
     run_ixi_pipeline,
 )
@@ -40,11 +43,9 @@ def _prompt_telemetry_consent() -> None:
     """Prompt user for telemetry consent on first successful download."""
     state_manager = get_state_manager()
 
-    # Check if we already asked
     if state_manager.was_telemetry_consent_asked():
         return
 
-    # Show consent prompt
     consent_notice = """
 [bold cyan]NeuroDataHub Telemetry[/bold cyan]
 
@@ -64,7 +65,7 @@ Would you like to help us improve by sharing anonymous usage data?
     try:
         from rich.prompt import Confirm
 
-        consent = Confirm.ask("Enable telemetry?", default=True)
+        consent = Confirm.ask("Enable telemetry?", default=False)
         state_manager.set_telemetry_consent(consent)
 
         if consent:
@@ -79,6 +80,86 @@ Would you like to help us improve by sharing anonymous usage data?
     except (KeyboardInterrupt, EOFError):
         console.print("\n[yellow]Skipping telemetry setup[/yellow]")
         state_manager.set_telemetry_consent(False)
+
+
+def _execute_pull(
+    dataset_id: str,
+    target_path: str,
+    note: Optional[str] = None,
+    dry_run: bool = False,
+    force: bool = False,
+    list_hint: str = "neurodatahub list",
+) -> None:
+    """Shared download execution flow for both `pull` and `--pull`."""
+    dataset = dataset_manager.get_dataset(dataset_id)
+
+    if not dataset:
+        display_error(f"Dataset '{dataset_id}' not found")
+        display_info(f"Use '{list_hint}' to see available datasets")
+        sys.exit(1)
+
+    display_dataset_info(dataset, detailed=True)
+
+    if not force and not dry_run:
+        if not get_confirmation(f"Download {dataset.get('name')} to {target_path}?"):
+            display_info("Download cancelled")
+            return
+
+    canonical_id = dataset.get("id", dataset_id)
+    state_manager = get_state_manager()
+
+    if not dry_run:
+        log_file_path = setup_download_logger(canonical_id)
+        if log_file_path:
+            state_manager.set_current_download_log_path(log_file_path)
+            console.print(f"[dim]Logging to: {log_file_path}[/dim]")
+
+    metadata_received = False
+    try:
+        if dataset.get("download_method") == "ida_loni":
+            success = run_ida_workflow(dataset, target_path, dry_run)
+        else:
+            if not dry_run and dataset.get("auth_required", False):
+                if not auth_manager.authenticate_dataset(dataset):
+                    display_error("Authentication failed")
+                    sys.exit(1)
+
+            success = download_manager.download_dataset(dataset, target_path, dry_run)
+            metadata_received = (
+                getattr(download_manager, "last_metadata_received", False) is True
+            )
+    finally:
+        if not dry_run:
+            close_download_logger(canonical_id)
+
+    if success:
+        if not dry_run:
+            display_success(f"Successfully downloaded {dataset.get('name')}")
+
+            is_first_success = state_manager.get_successful_runs() == 0
+            if is_first_success:
+                _prompt_telemetry_consent()
+
+            record_download_event(
+                dataset_name=canonical_id,
+                succeeded=True,
+                metadata_received=metadata_received,
+                resume_attempts=0,
+                note=note,
+            )
+
+            maybe_prompt_feedback()
+    else:
+        if not dry_run:
+            record_download_event(
+                dataset_name=canonical_id,
+                succeeded=False,
+                metadata_received=False,
+                resume_attempts=0,
+                note=note,
+            )
+        display_error("Download failed")
+        sys.exit(1)
 
 
 @click.group(invoke_without_command=True)
@@ -134,23 +215,20 @@ def main(
 ):
     """NeuroDataHub CLI - Download neuroimaging datasets with ease!"""
 
-    # Handle --feedback option
     if show_feedback:
         maybe_prompt_feedback(force=True)
         return
 
-    # If no command and no options, show welcome
     if ctx.invoked_subcommand is None and not any(
         [list_datasets, dataset_id, target_path]
     ):
         display_welcome()
         return
 
-    # Handle --list option
     if list_datasets:
         if auth_only and no_auth_only:
             display_error("Cannot use both --auth-only and --no-auth-only")
-            return
+            sys.exit(1)
 
         datasets = dataset_manager.list_datasets(
             category=category, auth_only=auth_only, no_auth_only=no_auth_only
@@ -158,75 +236,24 @@ def main(
         dataset_manager.display_datasets_table(datasets, detailed=detailed)
         return
 
-    # Handle --pull option
     if dataset_id:
         if not target_path:
             display_error("--path is required when using --pull")
-            return
-
-        dataset = dataset_manager.get_dataset(dataset_id)
-        if not dataset:
-            display_error(f"Dataset '{dataset_id}' not found")
-            display_info("Use 'neurodatahub --list' to see available datasets")
-            return
-
-        # Show dataset info
-        display_dataset_info(dataset, detailed=True)
-
-        if not dry_run and not get_confirmation(
-            f"Download {dataset.get('name')} to {target_path}?"
-        ):
-            display_info("Download cancelled")
-            return
-
-        # Handle IDA-LONI datasets specially
-        if dataset.get("download_method") == "ida_loni":
-            success = run_ida_workflow(dataset, target_path, dry_run)
-        else:
-            # Check authentication if required
-            if dataset.get("auth_required", False):
-                if not auth_manager.authenticate_dataset(dataset):
-                    display_error("Authentication failed")
-                    return
-
-            # Download the dataset
-            success = download_manager.download_dataset(dataset, target_path, dry_run)
-
-        if success:
-            if not dry_run:
-                display_success(f"Successfully downloaded {dataset.get('name')}")
-
-                # Check if this is the first successful download
-                state_manager = get_state_manager()
-                is_first_success = state_manager.get_successful_runs() == 0
-
-                # Prompt for telemetry consent on first successful download
-                if is_first_success:
-                    _prompt_telemetry_consent()
-
-                # Record telemetry event
-                record_download_event(
-                    dataset_name=dataset_id,
-                    succeeded=True,
-                    metadata_received=True,
-                    resume_attempts=0,
-                    note=note,
-                )
-
-                # Maybe prompt for feedback
-                maybe_prompt_feedback()
-        else:
-            if not dry_run:
-                # Record failed download
-                record_download_event(
-                    dataset_name=dataset_id,
-                    succeeded=False,
-                    metadata_received=False,
-                    resume_attempts=0,
-                    note=note,
-                )
-            display_error("Download failed")
             sys.exit(1)
+
+        _execute_pull(
+            dataset_id=dataset_id,
+            target_path=target_path,
+            note=note,
+            dry_run=dry_run,
+            force=False,
+            list_hint="neurodatahub --list",
+        )
+        return
+
+    if target_path and ctx.invoked_subcommand is None:
+        display_error("--pull is required when using --path")
+        sys.exit(1)
 
 
 @main.command()
@@ -245,14 +272,24 @@ def info(dataset_id):
     if not dataset:
         display_error(f"Dataset '{dataset_id}' not found")
         display_info("Use 'neurodatahub --list' to see available datasets")
-        return
+        sys.exit(1)
 
     display_dataset_info(dataset, detailed=True)
 
-    # Show additional technical information
     console.print("\n[bold]Technical Details:[/bold]")
     console.print(f"Download method: {dataset.get('download_method', 'unknown')}")
-    console.print(f"Base command: {dataset.get('base_command', 'N/A')}")
+
+    source = dataset.get("source")
+    if isinstance(source, dict):
+        console.print(f"Source type: {source.get('type', 'unknown')}")
+
+    downloader = download_manager.get_downloader(dataset, "<target_path>")
+    if downloader:
+        commands = downloader.describe_commands()
+        if commands:
+            console.print(f"Command: {commands[0]}")
+            for extra_cmd in commands[1:]:
+                console.print(f"         {extra_cmd}")
 
     if dataset.get("openneuro_id"):
         console.print(f"OpenNeuro ID: {dataset['openneuro_id']}")
@@ -269,7 +306,7 @@ def categories(category):
         datasets = dataset_manager.get_datasets_by_category(category)
         if not datasets:
             display_error(f"No datasets found in category '{category}'")
-            return
+            sys.exit(1)
 
         console.print(f"[bold]Datasets in category '{category.upper()}':[/bold]")
         dataset_manager.display_datasets_table(datasets)
@@ -294,26 +331,28 @@ def search(query):
 @main.command()
 def stats():
     """Show statistics about the dataset collection."""
-    stats = dataset_manager.get_dataset_stats()
+    stats_data = dataset_manager.get_dataset_stats()
 
     console.print("[bold]NeuroDataHub Dataset Statistics[/bold]\n")
 
-    console.print(f"[cyan]Total datasets:[/cyan] {stats['total']}")
+    console.print(f"[cyan]Total datasets:[/cyan] {stats_data['total']}")
 
-    console.print(f"\n[cyan]By authentication requirement:[/cyan]")
-    console.print(f"  No authentication required: {stats['by_auth']['not_required']}")
-    console.print(f"  Authentication required: {stats['by_auth']['required']}")
+    console.print("\n[cyan]By authentication requirement:[/cyan]")
+    console.print(
+        f"  No authentication required: {stats_data['by_auth']['not_required']}"
+    )
+    console.print(f"  Authentication required: {stats_data['by_auth']['required']}")
 
-    console.print(f"\n[cyan]By category:[/cyan]")
-    for category, count in sorted(stats["by_category"].items()):
-        console.print(f"  {category.upper()}: {count}")
+    console.print("\n[cyan]By category:[/cyan]")
+    for cat, count in sorted(stats_data["by_category"].items()):
+        console.print(f"  {cat.upper()}: {count}")
 
-    console.print(f"\n[cyan]By download method:[/cyan]")
-    for method, count in sorted(stats["by_method"].items()):
+    console.print("\n[cyan]By download method:[/cyan]")
+    for method, count in sorted(stats_data["by_method"].items()):
         console.print(f"  {method}: {count}")
 
 
-@main.command()
+@main.command("list")
 @click.option("--category", help="List only datasets from this category")
 @click.option(
     "--auth-required", is_flag=True, help="List only datasets requiring authentication"
@@ -321,16 +360,17 @@ def stats():
 @click.option(
     "--no-auth", is_flag=True, help="List only datasets not requiring authentication"
 )
-def list(category, auth_required, no_auth):
+@click.option("--detailed", is_flag=True, help="Show detailed dataset information")
+def list_cmd(category, auth_required, no_auth, detailed):
     """List all available datasets with filtering options."""
     if auth_required and no_auth:
         display_error("Cannot use both --auth-required and --no-auth")
-        return
+        sys.exit(1)
 
     datasets = dataset_manager.list_datasets(
         category=category, auth_only=auth_required, no_auth_only=no_auth
     )
-    dataset_manager.display_datasets_table(datasets)
+    dataset_manager.display_datasets_table(datasets, detailed=detailed)
 
 
 @main.command()
@@ -343,81 +383,14 @@ def list(category, auth_required, no_auth):
 @click.option("--force", is_flag=True, help="Skip confirmation prompts")
 def pull(dataset_id, target_path, note, dry_run, force):
     """Download a specific dataset."""
-    dataset = dataset_manager.get_dataset(dataset_id)
-
-    if not dataset:
-        display_error(f"Dataset '{dataset_id}' not found")
-        display_info("Use 'neurodatahub list' to see available datasets")
-        return
-
-    # Show dataset info
-    display_dataset_info(dataset, detailed=True)
-
-    if not force and not dry_run:
-        if not get_confirmation(f"Download {dataset.get('name')} to {target_path}?"):
-            display_info("Download cancelled")
-            return
-
-    # Set up per-download logger (only for actual downloads, not dry runs)
-    state_manager = get_state_manager()
-    if not dry_run:
-        log_file_path = setup_download_logger(dataset_id)
-        if log_file_path:
-            state_manager.set_current_download_log_path(log_file_path)
-            console.print(f"[dim]Logging to: {log_file_path}[/dim]")
-
-    try:
-        # Handle IDA-LONI datasets specially
-        if dataset.get("download_method") == "ida_loni":
-            success = run_ida_workflow(dataset, target_path, dry_run)
-        else:
-            # Check authentication if required
-            if dataset.get("auth_required", False):
-                if not auth_manager.authenticate_dataset(dataset):
-                    display_error("Authentication failed")
-                    return
-
-            # Download the dataset
-            success = download_manager.download_dataset(dataset, target_path, dry_run)
-    finally:
-        # Close download logger after completion
-        if not dry_run:
-            close_download_logger(dataset_id)
-
-    if success:
-        if not dry_run:
-            display_success(f"Successfully downloaded {dataset.get('name')}")
-
-            # Check if this is the first successful download
-            is_first_success = state_manager.get_successful_runs() == 0
-
-            # Prompt for telemetry consent on first successful download
-            if is_first_success:
-                _prompt_telemetry_consent()
-
-            # Record telemetry event
-            record_download_event(
-                dataset_name=dataset_id,
-                succeeded=True,
-                metadata_received=True,
-                resume_attempts=0,
-                note=note,
-            )
-
-            # Maybe prompt for feedback
-            maybe_prompt_feedback()
-    else:
-        if not dry_run:
-            # Record failed download
-            record_download_event(
-                dataset_name=dataset_id,
-                succeeded=False,
-                metadata_received=False,
-                resume_attempts=0,
-                note=note,
-            )
-        display_error("Download failed")
-        sys.exit(1)
+    _execute_pull(
+        dataset_id=dataset_id,
+        target_path=target_path,
+        note=note,
+        dry_run=dry_run,
+        force=force,
+        list_hint="neurodatahub list",
+    )
 
 
 @main.command()
@@ -431,7 +404,8 @@ def pull(dataset_id, target_path, note, dry_run, force):
 def ixi(target_path, delete_archive, force):
     """Download IXI, convert to BIDS with Clinica, and initialize a Nipoppy study."""
     if not force and not get_confirmation(
-        f"Download IXI (~4.8GB), convert to BIDS, and initialize Nipoppy study at {target_path}?"
+        f"Download IXI (~4.8GB), convert to BIDS, and initialize "
+        f"Nipoppy study at {target_path}?"
     ):
         display_info("Pipeline cancelled")
         return
@@ -457,7 +431,8 @@ def bidsify(dataset_id, study_path, delete_archive):
     """Convert downloaded dataset archives in a Nipoppy study to BIDS."""
     if dataset_id.upper() != IXI_DATASET_ID:
         display_error(
-            f"BIDS conversion currently supports '{IXI_DATASET_ID}' only, not '{dataset_id}'."
+            f"BIDS conversion currently supports '{IXI_DATASET_ID}' only, "
+            f"not '{dataset_id}'."
         )
         sys.exit(1)
 
@@ -494,7 +469,8 @@ def atlas():
 @click.option(
     "--type",
     "atlas_type",
-    help="Filter by atlas type (anatomical, functional, multimodal, connectivity-based)",
+    help="Filter by atlas type "
+    "(anatomical, functional, multimodal, connectivity-based)",
 )
 @click.option("--min-rois", type=int, help="Minimum number of ROIs")
 @click.option("--max-rois", type=int, help="Maximum number of ROIs")
@@ -511,7 +487,8 @@ def atlas_list(atlas_type, min_rois, max_rois, detailed):
 @click.argument("atlas_id")
 def atlas_info(atlas_id):
     """Show detailed information about a specific atlas."""
-    atlas_manager.display_atlas_info(atlas_id)
+    if not atlas_manager.display_atlas_info(atlas_id):
+        sys.exit(1)
 
 
 @atlas.command("download")

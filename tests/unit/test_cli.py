@@ -1,11 +1,8 @@
 """Unit tests for CLI module."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import pytest
-from click.testing import CliRunner
-
-from neurodatahub.cli import main
+from neurodatahub.cli import _prompt_telemetry_consent, main
 
 
 class TestMainCommand:
@@ -73,18 +70,19 @@ class TestMainCommand:
             result = cli_runner.invoke(
                 main, ["--list", "--auth-only", "--no-auth-only"]
             )
+            assert result.exit_code == 1
             mock_error.assert_called_once_with(
                 "Cannot use both --auth-only and --no-auth-only"
             )
 
     def test_pull_dataset_success(self, cli_runner, sample_dataset):
         """Test successful dataset pull."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.download_manager"
-        ) as mock_dl, patch("neurodatahub.cli.display_dataset_info"), patch(
-            "neurodatahub.cli.get_confirmation", return_value=True
-        ), patch(
-            "neurodatahub.cli.display_success"
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.download_manager") as mock_dl,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.get_confirmation", return_value=True),
+            patch("neurodatahub.cli.display_success"),
         ):
 
             mock_dm.get_dataset.return_value = sample_dataset
@@ -97,15 +95,18 @@ class TestMainCommand:
 
     def test_pull_dataset_not_found(self, cli_runner):
         """Test pulling non-existent dataset."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.display_error"
-        ) as mock_error, patch("neurodatahub.cli.display_info") as mock_info:
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.display_error") as mock_error,
+            patch("neurodatahub.cli.display_info") as mock_info,
+        ):
 
             mock_dm.get_dataset.return_value = None
 
             result = cli_runner.invoke(
                 main, ["--pull", "NONEXISTENT", "--path", "/tmp/test"]
             )
+            assert result.exit_code == 1
             mock_error.assert_called_once_with("Dataset 'NONEXISTENT' not found")
             mock_info.assert_called_once_with(
                 "Use 'neurodatahub --list' to see available datasets"
@@ -115,29 +116,38 @@ class TestMainCommand:
         """Test pull command without path argument."""
         with patch("neurodatahub.cli.display_error") as mock_error:
             result = cli_runner.invoke(main, ["--pull", "HBN"])
+            assert result.exit_code == 1
             mock_error.assert_called_once_with("--path is required when using --pull")
+
+    def test_path_without_pull_error(self, cli_runner):
+        """Test --path without --pull returns error and exit code 1."""
+        with patch("neurodatahub.cli.display_error") as mock_error:
+            result = cli_runner.invoke(main, ["--path", "/tmp/test"])
+            assert result.exit_code == 1
+            mock_error.assert_called_once_with("--pull is required when using --path")
 
     def test_pull_user_cancellation(self, cli_runner, sample_dataset):
         """Test user cancelling download."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.display_dataset_info"
-        ), patch("neurodatahub.cli.get_confirmation", return_value=False), patch(
-            "neurodatahub.cli.display_info"
-        ) as mock_info:
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.get_confirmation", return_value=False),
+            patch("neurodatahub.cli.display_info") as mock_info,
+        ):
 
             mock_dm.get_dataset.return_value = sample_dataset
 
-            result = cli_runner.invoke(main, ["--pull", "HBN", "--path", "/tmp/test"])
+            cli_runner.invoke(main, ["--pull", "HBN", "--path", "/tmp/test"])
             mock_info.assert_called_once_with("Download cancelled")
 
     def test_pull_ida_dataset(self, cli_runner, sample_ida_dataset):
         """Test pulling IDA-LONI dataset."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.run_ida_workflow"
-        ) as mock_ida, patch("neurodatahub.cli.display_dataset_info"), patch(
-            "neurodatahub.cli.get_confirmation", return_value=True
-        ), patch(
-            "neurodatahub.cli.display_success"
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.run_ida_workflow") as mock_ida,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.get_confirmation", return_value=True),
+            patch("neurodatahub.cli.display_success"),
         ):
 
             mock_dm.get_dataset.return_value = sample_ida_dataset
@@ -149,14 +159,13 @@ class TestMainCommand:
 
     def test_pull_auth_required_dataset(self, cli_runner, sample_auth_dataset):
         """Test pulling dataset requiring authentication."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.auth_manager"
-        ) as mock_auth, patch("neurodatahub.cli.download_manager") as mock_dl, patch(
-            "neurodatahub.cli.display_dataset_info"
-        ), patch(
-            "neurodatahub.cli.get_confirmation", return_value=True
-        ), patch(
-            "neurodatahub.cli.display_success"
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.auth_manager") as mock_auth,
+            patch("neurodatahub.cli.download_manager") as mock_dl,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.get_confirmation", return_value=True),
+            patch("neurodatahub.cli.display_success"),
         ):
 
             mock_dm.get_dataset.return_value = sample_auth_dataset
@@ -171,13 +180,13 @@ class TestMainCommand:
 
     def test_pull_auth_failure(self, cli_runner, sample_auth_dataset):
         """Test pulling dataset with authentication failure."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.auth_manager"
-        ) as mock_auth, patch("neurodatahub.cli.display_dataset_info"), patch(
-            "neurodatahub.cli.get_confirmation", return_value=True
-        ), patch(
-            "neurodatahub.cli.display_error"
-        ) as mock_error:
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.auth_manager") as mock_auth,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.get_confirmation", return_value=True),
+            patch("neurodatahub.cli.display_error") as mock_error,
+        ):
 
             mock_dm.get_dataset.return_value = sample_auth_dataset
             mock_auth.authenticate_dataset.return_value = False
@@ -185,17 +194,18 @@ class TestMainCommand:
             result = cli_runner.invoke(
                 main, ["--pull", "AUTH_DATASET", "--path", "/tmp/test"]
             )
+            assert result.exit_code == 1
             mock_error.assert_called_once_with("Authentication failed")
 
     def test_pull_download_failure(self, cli_runner, sample_dataset):
         """Test pull with download failure."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.download_manager"
-        ) as mock_dl, patch("neurodatahub.cli.display_dataset_info"), patch(
-            "neurodatahub.cli.get_confirmation", return_value=True
-        ), patch(
-            "neurodatahub.cli.display_error"
-        ) as mock_error:
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.download_manager") as mock_dl,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.get_confirmation", return_value=True),
+            patch("neurodatahub.cli.display_error") as mock_error,
+        ):
 
             mock_dm.get_dataset.return_value = sample_dataset
             mock_dl.download_dataset.return_value = False
@@ -206,9 +216,11 @@ class TestMainCommand:
 
     def test_dry_run_download(self, cli_runner, sample_dataset):
         """Test dry run download."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.download_manager"
-        ) as mock_dl, patch("neurodatahub.cli.display_dataset_info"):
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.download_manager") as mock_dl,
+            patch("neurodatahub.cli.display_dataset_info"),
+        ):
 
             mock_dm.get_dataset.return_value = sample_dataset
             mock_dl.download_dataset.return_value = True
@@ -228,9 +240,10 @@ class TestSubcommands:
 
     def test_check_command(self, cli_runner):
         """Test check command."""
-        with patch("neurodatahub.cli.display_info") as mock_info, patch(
-            "neurodatahub.cli.display_dependency_status"
-        ) as mock_status:
+        with (
+            patch("neurodatahub.cli.display_info") as mock_info,
+            patch("neurodatahub.cli.display_dependency_status") as mock_status,
+        ):
             result = cli_runner.invoke(main, ["check"])
             assert result.exit_code == 0
             mock_info.assert_called_once_with("Checking system dependencies...")
@@ -238,9 +251,11 @@ class TestSubcommands:
 
     def test_info_command_success(self, cli_runner, sample_dataset):
         """Test info command with existing dataset."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.display_dataset_info"
-        ) as mock_info, patch("neurodatahub.cli.console"):
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.display_dataset_info") as mock_info,
+            patch("neurodatahub.cli.console"),
+        ):
 
             mock_dm.get_dataset.return_value = sample_dataset
 
@@ -251,13 +266,16 @@ class TestSubcommands:
 
     def test_info_command_not_found(self, cli_runner):
         """Test info command with non-existent dataset."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.display_error"
-        ) as mock_error, patch("neurodatahub.cli.display_info") as mock_info:
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.display_error") as mock_error,
+            patch("neurodatahub.cli.display_info") as mock_info,
+        ):
 
             mock_dm.get_dataset.return_value = None
 
             result = cli_runner.invoke(main, ["info", "NONEXISTENT"])
+            assert result.exit_code == 1
             mock_error.assert_called_once_with("Dataset 'NONEXISTENT' not found")
             mock_info.assert_called_once_with(
                 "Use 'neurodatahub --list' to see available datasets"
@@ -274,8 +292,9 @@ class TestSubcommands:
 
     def test_categories_command_specific_category(self, cli_runner):
         """Test categories command with specific category."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.console"
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.console"),
         ):
 
             mock_dm.get_datasets_by_category.return_value = {"TEST": {"name": "Test"}}
@@ -288,19 +307,22 @@ class TestSubcommands:
 
     def test_categories_command_empty_category(self, cli_runner):
         """Test categories command with empty category."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.display_error"
-        ) as mock_error:
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.display_error") as mock_error,
+        ):
 
             mock_dm.get_datasets_by_category.return_value = {}
 
             result = cli_runner.invoke(main, ["categories", "--category", "empty"])
+            assert result.exit_code == 1
             mock_error.assert_called_once_with("No datasets found in category 'empty'")
 
     def test_search_command_success(self, cli_runner):
         """Test successful search command."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.console"
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.console"),
         ):
 
             mock_dm.search_datasets.return_value = {"TEST": {"name": "Test Dataset"}}
@@ -313,9 +335,10 @@ class TestSubcommands:
 
     def test_search_command_no_results(self, cli_runner):
         """Test search command with no results."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.display_info"
-        ) as mock_info:
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.display_info") as mock_info,
+        ):
 
             mock_dm.search_datasets.return_value = {}
 
@@ -334,8 +357,9 @@ class TestSubcommands:
             "by_method": {"aws_s3": 6, "aria2c": 2, "ida_loni": 2},
         }
 
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.console"
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.console"),
         ):
 
             mock_dm.get_dataset_stats.return_value = mock_stats
@@ -373,18 +397,36 @@ class TestSubcommands:
         """Test list command with conflicting auth flags."""
         with patch("neurodatahub.cli.display_error") as mock_error:
             result = cli_runner.invoke(main, ["list", "--auth-required", "--no-auth"])
+            assert result.exit_code == 1
             mock_error.assert_called_once_with(
                 "Cannot use both --auth-required and --no-auth"
             )
 
+    def test_list_command_detailed_flag(self, cli_runner):
+        """Test list command passes --detailed flag."""
+        with patch("neurodatahub.cli.dataset_manager") as mock_dm:
+            mock_dm.list_datasets.return_value = {}
+            mock_dm.display_datasets_table.return_value = None
+
+            result = cli_runner.invoke(main, ["list", "--detailed"])
+            assert result.exit_code == 0
+            mock_dm.display_datasets_table.assert_called_once_with({}, detailed=True)
+
+    def test_telemetry_consent_defaults_to_false(self, isolate_state_and_logs):
+        """Test telemetry consent prompt defaults to False (true opt-in)."""
+        with patch("rich.prompt.Confirm.ask", return_value=False) as mock_ask:
+            _prompt_telemetry_consent()
+            mock_ask.assert_called_once_with("Enable telemetry?", default=False)
+            assert isolate_state_and_logs.has_telemetry_consent() is False
+
     def test_pull_command_success(self, cli_runner, sample_dataset):
         """Test pull subcommand success."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.download_manager"
-        ) as mock_dl, patch("neurodatahub.cli.display_dataset_info"), patch(
-            "neurodatahub.cli.get_confirmation", return_value=True
-        ), patch(
-            "neurodatahub.cli.display_success"
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.download_manager") as mock_dl,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.get_confirmation", return_value=True),
+            patch("neurodatahub.cli.display_success"),
         ):
 
             mock_dm.get_dataset.return_value = sample_dataset
@@ -395,10 +437,11 @@ class TestSubcommands:
 
     def test_pull_command_force_flag(self, cli_runner, sample_dataset):
         """Test pull subcommand with force flag."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.download_manager"
-        ) as mock_dl, patch("neurodatahub.cli.display_dataset_info"), patch(
-            "neurodatahub.cli.display_success"
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.download_manager") as mock_dl,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.display_success"),
         ):
 
             mock_dm.get_dataset.return_value = sample_dataset
@@ -410,13 +453,16 @@ class TestSubcommands:
 
     def test_pull_command_not_found(self, cli_runner):
         """Test pull subcommand with non-existent dataset."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.display_error"
-        ) as mock_error, patch("neurodatahub.cli.display_info") as mock_info:
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.display_error") as mock_error,
+            patch("neurodatahub.cli.display_info") as mock_info,
+        ):
 
             mock_dm.get_dataset.return_value = None
 
             result = cli_runner.invoke(main, ["pull", "NONEXISTENT", "/tmp/test"])
+            assert result.exit_code == 1
             mock_error.assert_called_once_with("Dataset 'NONEXISTENT' not found")
             mock_info.assert_called_once_with(
                 "Use 'neurodatahub list' to see available datasets"
@@ -442,14 +488,15 @@ class TestErrorHandling:
 
             with patch("neurodatahub.cli.display_error"):
                 result = cli_runner.invoke(main, ["info", "HBN"])
-                # Should handle exception gracefully, not crash
+                assert result.exit_code == 0 or result.exit_code == 1
 
     def test_download_manager_exception(self, cli_runner, sample_dataset):
         """Test handling of download manager exceptions."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.download_manager"
-        ) as mock_dl, patch("neurodatahub.cli.display_dataset_info"), patch(
-            "neurodatahub.cli.get_confirmation", return_value=True
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.download_manager") as mock_dl,
+            patch("neurodatahub.cli.display_dataset_info"),
+            patch("neurodatahub.cli.get_confirmation", return_value=True),
         ):
 
             mock_dm.get_dataset.return_value = sample_dataset
@@ -459,18 +506,19 @@ class TestErrorHandling:
                 result = cli_runner.invoke(
                     main, ["--pull", "HBN", "--path", "/tmp/test"]
                 )
-                # Should handle exception gracefully
+                assert result.exit_code != 0 or result.exception is not None
 
     def test_keyboard_interrupt(self, cli_runner, sample_dataset):
         """Test handling of keyboard interrupt."""
-        with patch("neurodatahub.cli.dataset_manager") as mock_dm, patch(
-            "neurodatahub.cli.get_confirmation", side_effect=KeyboardInterrupt
+        with (
+            patch("neurodatahub.cli.dataset_manager") as mock_dm,
+            patch("neurodatahub.cli.get_confirmation", side_effect=KeyboardInterrupt),
         ):
 
             mock_dm.get_dataset.return_value = sample_dataset
 
             result = cli_runner.invoke(main, ["--pull", "HBN", "--path", "/tmp/test"])
-            # Should handle KeyboardInterrupt gracefully
+            assert result.exit_code != 0 or result.exception is not None
 
 
 class TestCommandLineEdgeCases:
@@ -488,9 +536,8 @@ class TestCommandLineEdgeCases:
 
     def test_mixed_commands(self, cli_runner):
         """Test mixing incompatible commands."""
-        # This should work - click handles option precedence
         result = cli_runner.invoke(main, ["--list", "check"])
-        # Behavior depends on click's handling
+        assert result.exit_code == 0
 
     def test_special_characters_in_args(self, cli_runner):
         """Test special characters in arguments."""

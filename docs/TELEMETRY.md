@@ -32,7 +32,7 @@ The telemetry system collects only anonymized, aggregated usage information:
 #### System Information
 - **OS platform** (e.g., "Linux", "Darwin", "Windows")
 - **Python version** (e.g., "3.11.2")
-- **CLI version** (e.g., "1.0.3")
+- **CLI version** (e.g., "1.1.0")
 - **Ephemeral session ID** - a temporary identifier for the current CLI run (not persisted)
 
 #### Feedback Events
@@ -73,10 +73,10 @@ When you choose to provide feedback:
    • No IP addresses are stored
    • No persistent user identifiers
 
-   Enable telemetry? [Y/n]:
+   Enable telemetry? [y/N]:
    ```
-3. Choose `Y` to enable or `n` to disable
-4. Your choice is saved locally and will be remembered for all future runs
+3. Choose `y` to enable or `N` (default) to disable
+4. Your choice is saved locally and will be remembered for all future runs (local run counts in `~/.neurodatahub/state.json` stay strictly on your machine unless you opt in)
 
 ### Feedback Prompts
 
@@ -217,7 +217,7 @@ This file stores only local counters and consent status. It contains no personal
 
 ### Backend Endpoint
 
-- **URL**: `https://script.google.com/macros/s/AKfycbwWUrd4Z6NeOcLEi3iibXzzD19eb_0N5uhbT0OPivvhIzzBEWPTAOZbGjL4IJNfIzPu_w/exec`
+- **URL**: `https://script.google.com/macros/s/AKfycbxvtanEmHq2UMUExNo5ELIy1qm0JSt9nRsaqNnFE9PwHHlRp-FDp7JDGlM8FijDkiHE/exec`
 - **Method**: POST (for events), GET (for read-only summary)
 - **Format**: JSON
 - **Timeout**: 3 seconds (fire-and-forget)
@@ -237,7 +237,7 @@ This file stores only local counters and consent status. It contains no personal
   "placeholder_description": "Testing download feature",
   "os": "Linux",
   "python": "3.11.2",
-  "cli_version": "1.0.3",
+  "cli_version": "1.1.0",
   "session_id": "a1b2c3d4"
 }
 ```
@@ -251,7 +251,7 @@ This file stores only local counters and consent status. It contains no personal
   "feedback_text": "Good",
   "os": "Linux",
   "python": "3.11.2",
-  "cli_version": "1.0.3"
+  "cli_version": "1.1.0"
 }
 ```
 
@@ -268,7 +268,7 @@ This file stores only local counters and consent status. It contains no personal
   "log_summary": {"error_summary": "No errors", "resume_attempts_summary": 0},
   "os": "Linux",
   "python": "3.11.2",
-  "cli_version": "1.0.3"
+  "cli_version": "1.1.0"
 }
 ```
 

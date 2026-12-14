@@ -1,7 +1,0 @@
-conda-recipe
-data
-dist
-docs
-neurodatahub
-scripts
-tests

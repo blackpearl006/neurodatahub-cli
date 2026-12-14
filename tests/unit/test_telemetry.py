@@ -101,7 +101,6 @@ class TestSystemInfo:
         # Should not contain username, hostname, or paths
         info_str = str(info)
         import os
-        import socket
 
         assert os.path.expanduser("~") not in info_str
         # Note: hostname test removed as it's not directly in the info
