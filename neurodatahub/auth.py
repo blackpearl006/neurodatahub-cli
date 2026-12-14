@@ -1,35 +1,25 @@
 """Authentication handlers for different dataset sources."""
 
 import subprocess
-from typing import Dict
+from typing import Any, Dict, Type
 
 from rich.console import Console
-from selenium import webdriver
-from selenium.webdriver.firefox.options import Options
 
 from .utils import (
-    check_dependency,
     display_error,
     display_info,
     display_success,
     get_confirmation,
-    get_user_input,
-    run_command,
+    has_aws_credentials,
 )
 
 console = Console()
 
 
-class AuthenticationError(Exception):
-    """Custom exception for authentication errors."""
-
-    pass
-
-
 class BaseAuthenticator:
     """Base class for authentication handlers."""
 
-    def __init__(self, dataset: Dict):
+    def __init__(self, dataset: Dict[str, Any]):
         self.dataset = dataset
         self.dataset_name = dataset.get("name", "Unknown Dataset")
 
@@ -61,7 +51,6 @@ class AWSCredentialsAuth(BaseAuthenticator):
         display_info("Configuring AWS credentials...")
         display_info("You can also manually run 'aws configure' to set up credentials")
 
-        # Try to run aws configure
         try:
             subprocess.run(["aws", "configure"], check=True)
             return self.is_authenticated()
@@ -73,12 +62,7 @@ class AWSCredentialsAuth(BaseAuthenticator):
 
     def is_authenticated(self) -> bool:
         """Check if AWS credentials are configured."""
-        if not check_dependency("aws"):
-            return False
-
-        # Check if credentials are configured
-        result = run_command("aws configure list", capture_output=True)
-        return result[0] == 0
+        return has_aws_credentials()
 
 
 class NoAuthRequired(BaseAuthenticator):
@@ -94,7 +78,7 @@ class NoAuthRequired(BaseAuthenticator):
 class ManualAuth(BaseAuthenticator):
     """Handler for datasets requiring manual authentication steps."""
 
-    def __init__(self, dataset: Dict, instructions: str = ""):
+    def __init__(self, dataset: Dict[str, Any], instructions: str = ""):
         super().__init__(dataset)
         self.instructions = instructions
 
@@ -115,92 +99,30 @@ class ManualAuth(BaseAuthenticator):
         return get_confirmation("Have you completed the authentication steps?")
 
     def is_authenticated(self) -> bool:
-        """For manual auth, we assume user knows their authentication status."""
+        """For manual auth, ask user for their authentication status."""
         return get_confirmation(
             f"Do you have access to {self.dataset_name}?", default=False
         )
 
 
-class SeleniumAuth(BaseAuthenticator):
-    """Base class for Selenium-based authentication."""
-
-    def __init__(self, dataset: Dict):
-        super().__init__(dataset)
-        self.driver = None
-
-    def _setup_driver(self) -> bool:
-        """Set up Firefox WebDriver."""
-        if not check_dependency("firefox"):
-            display_error(
-                "Firefox is required for interactive authentication",
-                "Please install Firefox from https://www.mozilla.org/firefox/",
-            )
-            return False
-
-        try:
-            options = Options()
-            options.add_argument("--no-sandbox")
-            options.add_argument("--disable-dev-shm-usage")
-
-            # Don't run headless for interactive auth
-            self.driver = webdriver.Firefox(options=options)
-            return True
-
-        except Exception as e:
-            display_error(f"Failed to start Firefox WebDriver: {e}")
-            display_info(
-                "You may need to install geckodriver: https://github.com/mozilla/geckodriver/releases"
-            )
-            return False
-
-    def _cleanup_driver(self):
-        """Clean up WebDriver."""
-        if self.driver:
-            try:
-                self.driver.quit()
-            except Exception:
-                pass
-            self.driver = None
-
-    def authenticate(self) -> bool:
-        """Generic Selenium authentication workflow."""
-        if not self._setup_driver():
-            return False
-
-        try:
-            return self._perform_authentication()
-        finally:
-            self._cleanup_driver()
-
-    def _perform_authentication(self) -> bool:
-        """Perform the actual authentication. Should be implemented by subclasses."""
-        raise NotImplementedError
-
-
-class HCPAuth(SeleniumAuth):
+class HCPAuth(BaseAuthenticator):
     """Authentication handler for Human Connectome Project."""
 
-    def _perform_authentication(self) -> bool:
-        """Guide user through HCP authentication process."""
-        display_info("Opening HCP ConnectomeDB in Firefox...")
-        display_info("Please log in and navigate to the dataset download section")
-
-        try:
-            self.driver.get("https://db.humanconnectome.org/")
-
-            display_info("Please complete the following steps:")
-            display_info("1. Log in to your HCP account")
-            display_info("2. Navigate to the dataset you want to download")
-            display_info("3. Set up your AWS access keys in your account settings")
-
-            # Wait for user to complete authentication
-            get_user_input("Press Enter after you have configured your AWS access keys")
-
+    def authenticate(self) -> bool:
+        """Guide user through HCP ConnectomeDB AWS key setup without Selenium."""
+        if self.is_authenticated():
+            display_success("AWS credentials already configured for HCP")
             return True
 
-        except Exception as e:
-            display_error(f"Authentication failed: {e}")
-            return False
+        display_info("Human Connectome Project requires ConnectomeDB AWS credentials")
+        display_info("1. Log in at: https://db.humanconnectome.org/")
+        display_info("2. Enable Amazon S3 access and generate your AWS access keys")
+
+        return AWSCredentialsAuth(self.dataset).authenticate()
+
+    def is_authenticated(self) -> bool:
+        """Check if AWS credentials are configured."""
+        return has_aws_credentials()
 
 
 class CamCANAuth(BaseAuthenticator):
@@ -213,7 +135,7 @@ class CamCANAuth(BaseAuthenticator):
         instructions = """
 To access the CamCAN dataset, you need to:
 
-1. Visit: https://www.cam-can.org/index.php?content=dataset
+1. Visit: https://camcan-archive.mrc-cbu.cam.ac.uk/dataaccess/index.php
 2. Read and accept the Data Use Agreement
 3. Submit an access request with your research proposal
 4. Wait for approval from the CamCAN team
@@ -237,8 +159,8 @@ This process typically takes several days to weeks for approval.
 class AuthManager:
     """Manages authentication for different dataset types."""
 
-    def __init__(self):
-        self.authenticators = {
+    def __init__(self) -> None:
+        self.authenticators: Dict[str, Type[BaseAuthenticator]] = {
             "aws_credentials": AWSCredentialsAuth,
             "hcp_special": HCPAuth,
             "camcan_special": CamCANAuth,
@@ -246,7 +168,7 @@ class AuthManager:
             "manual": ManualAuth,
         }
 
-    def get_authenticator(self, dataset: Dict) -> BaseAuthenticator:
+    def get_authenticator(self, dataset: Dict[str, Any]) -> BaseAuthenticator:
         """Get the appropriate authenticator for a dataset."""
         if not dataset.get("auth_required", False):
             return NoAuthRequired(dataset)
@@ -254,7 +176,6 @@ class AuthManager:
         download_method = dataset.get("download_method", "manual")
         dataset_id = dataset.get("id", "").upper()
 
-        # Special cases
         if dataset_id == "HCP_1200" or "HCP" in dataset_id:
             return HCPAuth(dataset)
         elif dataset_id == "CAMCAN":
@@ -262,13 +183,11 @@ class AuthManager:
         elif download_method == "aws_credentials":
             return AWSCredentialsAuth(dataset)
         elif download_method == "ida_loni":
-            # IDA-LONI auth is handled separately in ida_flow.py
             return ManualAuth(dataset, "Please use the IDA-LONI interactive workflow")
         else:
-            # Default to manual authentication with website info
             return ManualAuth(dataset)
 
-    def authenticate_dataset(self, dataset: Dict) -> bool:
+    def authenticate_dataset(self, dataset: Dict[str, Any]) -> bool:
         """Authenticate access to a specific dataset."""
         authenticator = self.get_authenticator(dataset)
 
@@ -278,7 +197,7 @@ class AuthManager:
             display_error(f"Authentication failed: {e}")
             return False
 
-    def check_authentication_status(self, dataset: Dict) -> bool:
+    def check_authentication_status(self, dataset: Dict[str, Any]) -> bool:
         """Check if a dataset is already authenticated."""
         authenticator = self.get_authenticator(dataset)
         return authenticator.is_authenticated()

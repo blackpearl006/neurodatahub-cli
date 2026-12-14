@@ -1,6 +1,6 @@
 """Interactive workflow for IDA-LONI dataset downloads."""
 
-from typing import Dict
+from typing import Any, Dict
 
 from rich.console import Console
 from rich.panel import Panel
@@ -23,7 +23,7 @@ console = Console()
 class IDALONIWorkflow:
     """Interactive workflow for IDA-LONI dataset downloads."""
 
-    def __init__(self, dataset: Dict, target_path: str):
+    def __init__(self, dataset: Dict[str, Any], target_path: str):
         self.dataset = dataset
         self.target_path = target_path
         self.dataset_name = dataset.get("name", "Unknown Dataset")
@@ -31,7 +31,7 @@ class IDALONIWorkflow:
 
     def run_workflow(self, dry_run: bool = False) -> bool:
         """Execute the complete IDA-LONI interactive workflow."""
-        if not self._check_prerequisites():
+        if not dry_run and not self._check_prerequisites():
             return False
 
         if not self._display_checklist():
@@ -45,21 +45,14 @@ class IDALONIWorkflow:
 
     def _check_prerequisites(self) -> bool:
         """Check system prerequisites for IDA-LONI downloads."""
-        # Check if aria2c is available (preferred for IDA downloads)
         if not check_dependency("aria2c"):
             display_error(
                 "aria2c is required for IDA-LONI downloads",
-                "Install with: brew install aria2  OR  apt-get install aria2  OR  conda install -c conda-forge aria2",
+                "Install with: brew install aria2 OR apt-get install aria2 "
+                "OR conda install -c conda-forge aria2",
             )
             return False
 
-        # Check if Firefox is available (for authentication guidance)
-        if not check_dependency("firefox"):
-            display_warning(
-                "Firefox not found. You'll need a web browser for IDA-LONI authentication."
-            )
-
-        # Validate target path
         if not validate_path(self.target_path):
             return False
 
@@ -76,16 +69,16 @@ class IDALONIWorkflow:
 
 [bold]1. [✓] Do you have an IDA-LONI account registered?[/bold]
    Website: {self.ida_url}
-   
+
 [bold]2. [✓] Have you requested access through Data Use Agreement (DUA)?[/bold]
    Each dataset requires separate DUA approval
-   
+
 [bold]3. [✓] Have you created an image collection for this dataset?[/bold]
    Use the IDA interface to create a collection with your desired images
-   
+
 [bold]4. [✓] Have you obtained the download link via Advanced Downloader?[/bold]
    Navigate to: Downloads -> Advanced Download -> Get download link
-   
+
 [bold]5. [✓] Are you downloading from the same IP where you got the link?[/bold]
    [yellow](Important: IDA-LONI download links are IP-restricted)[/yellow]
 
@@ -128,7 +121,7 @@ class IDALONIWorkflow:
 
         display_info(f"Please register at: {self.ida_url}")
         display_info(
-            "Account registration is free but may require institutional affiliation verification."
+            "Account registration is free but may require institutional verification."
         )
 
         if get_confirmation("Have you registered and can log in to IDA-LONI?"):
@@ -181,7 +174,7 @@ You need to create an image collection in IDA-LONI:
 [bold cyan]2. Navigate to your approved dataset[/bold cyan]
 [bold cyan]3. Go to "Advanced Search"[/bold cyan]
 
-[bold yellow]4. MANDATORY: In "Display in Results" column, CHECK these fields:[/bold yellow]
+[bold yellow]4. MANDATORY: In "Display in Results" column, CHECK these:[/bold yellow]
    [green]☑[/green] Research Group
    [green]☑[/green] Field Strength (Tesla)
    [green]☑[/green] Acquisition Plane
@@ -189,15 +182,15 @@ You need to create an image collection in IDA-LONI:
    [green]☑[/green] Modality
    [green]☑[/green] Weighting
 
-   [yellow]NOTE: These fields MUST be displayed to be included in the metadata CSV![/yellow]
+   [yellow]NOTE: Display these fields so they appear in the metadata CSV![/yellow]
 
-[bold cyan]5. Recommended search filters for beginners (T1-weighted structural MRI):[/bold cyan]
+[bold cyan]5. Recommended filters for T1-weighted structural MRI:[/bold cyan]
    • Modality: MRI
    • Acquisition Plane: SAGITTAL
    • Acquisition Type: 3D
    • Weighting: T1
 
-[bold cyan]6. FOR ADNI SPECIFICALLY - Filter by Image Description to avoid duplicates:[/bold cyan]
+[bold cyan]6. FOR ADNI - Filter by Image Description to avoid duplicates:[/bold cyan]
    Search for "MPRAGE" OR "MP-RAGE" OR "MP RAGE" (3 variations exist)
    This ensures one scan per subject (MPRAGE has highest subject coverage)
 
@@ -222,7 +215,8 @@ You need to create an image collection in IDA-LONI:
             return True
 
         display_info(
-            "Please log in to IDA-LONI and create your image collection following the steps above"
+            "Please log in to IDA-LONI and create your image collection "
+            "following the steps above"
         )
 
         if get_confirmation("Have you now created an image collection?"):
@@ -349,8 +343,9 @@ Paste your download URL"""
 
         # Create a temporary aria2c-compatible dataset dict
         temp_dataset = {
+            "id": self.dataset.get("id", "ida_loni"),
             "name": self.dataset_name,
-            "base_command": f'aria2c -x 16 -j 16 -s 16 "{download_url}"',
+            "source": {"type": "http", "urls": [download_url]},
         }
 
         # Use Aria2cDownloader
@@ -378,12 +373,11 @@ Paste your download URL"""
 
 [bold]Files downloaded to:[/bold]
 📁 {self.target_path}/
-   ├── anat/         [cyan](anatomical MRI images)[/cyan]
    └── metadata/     [yellow](place your CSV metadata file here)[/yellow]
 
 [bold]Next steps:[/bold]
-1. Verify downloaded files in: {self.target_path}/anat/
-2. [yellow]IMPORTANT:[/yellow] Manually place the CSV metadata file you downloaded from IDA-LONI
+1. Verify downloaded files in: {self.target_path}/
+2. [yellow]IMPORTANT:[/yellow] Manually place your downloaded IDA-LONI CSV metadata
    into: {self.target_path}/metadata/
 3. Check file integrity if checksums were provided
 4. Follow dataset-specific processing instructions

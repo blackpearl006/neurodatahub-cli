@@ -214,7 +214,7 @@ class StateManager:
             Number of successful runs
         """
         state = self.load_state()
-        return state.get("successful_runs", 0)
+        return int(state.get("successful_runs", 0))
 
     def get_failed_runs(self) -> int:
         """Get total failed runs count.
@@ -223,7 +223,7 @@ class StateManager:
             Number of failed runs
         """
         state = self.load_state()
-        return state.get("failed_runs", 0)
+        return int(state.get("failed_runs", 0))
 
     def get_dataset_stats(self, dataset_id: str) -> Dict[str, int]:
         """Get statistics for a specific dataset.
@@ -236,7 +236,11 @@ class StateManager:
         """
         state = self.load_state()
         per_dataset = state.get("per_dataset", {})
-        return per_dataset.get(dataset_id, {"success": 0, "fail": 0})
+        stats = per_dataset.get(dataset_id, {"success": 0, "fail": 0})
+        return {
+            "success": int(stats.get("success", 0)),
+            "fail": int(stats.get("fail", 0)),
+        }
 
     def set_telemetry_consent(self, consented: bool) -> None:
         """Set telemetry consent status.
@@ -257,7 +261,7 @@ class StateManager:
             True if user consented, False otherwise
         """
         state = self.load_state()
-        return state.get("telemetry_consent_given", False)
+        return bool(state.get("telemetry_consent_given", False))
 
     def was_telemetry_consent_asked(self) -> bool:
         """Check if telemetry consent was already asked.
@@ -266,7 +270,7 @@ class StateManager:
             True if consent was asked before, False otherwise
         """
         state = self.load_state()
-        return state.get("telemetry_consent_asked", False)
+        return bool(state.get("telemetry_consent_asked", False))
 
     def update_last_feedback_run_count(self, run_count: int) -> None:
         """Update the run count when feedback was last shown.
@@ -286,7 +290,7 @@ class StateManager:
             Last feedback run count
         """
         state = self.load_state()
-        return state.get("last_feedback_run_count", 0)
+        return int(state.get("last_feedback_run_count", 0))
 
     def reset_state(self) -> None:
         """Reset state to default values."""
@@ -302,7 +306,7 @@ class StateManager:
         Returns:
             True if notice should be shown, False otherwise
         """
-        from datetime import datetime
+        from datetime import datetime, timezone
 
         state = self.load_state()
         last_shown = state.get("last_privacy_notice_shown")
@@ -312,7 +316,9 @@ class StateManager:
 
         try:
             last_shown_dt = datetime.fromisoformat(last_shown.replace("Z", "+00:00"))
-            days_since = (datetime.utcnow() - last_shown_dt.replace(tzinfo=None)).days
+            if last_shown_dt.tzinfo is None:
+                last_shown_dt = last_shown_dt.replace(tzinfo=timezone.utc)
+            days_since = (datetime.now(timezone.utc) - last_shown_dt).days
             return days_since >= days_threshold
         except (ValueError, AttributeError):
             # Invalid timestamp, show notice
@@ -320,10 +326,12 @@ class StateManager:
 
     def mark_privacy_notice_shown(self) -> None:
         """Mark that privacy notice was shown (current timestamp)."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
         state = self.load_state()
-        state["last_privacy_notice_shown"] = datetime.utcnow().isoformat() + "Z"
+        state["last_privacy_notice_shown"] = (
+            datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        )
         self.save_state(state)
         logger.debug("Marked privacy notice as shown")
 
@@ -345,7 +353,7 @@ class StateManager:
             True if user consented, False otherwise
         """
         state = self.load_state()
-        return state.get("feedback_consent_given", False)
+        return bool(state.get("feedback_consent_given", False))
 
     def set_current_download_log_path(self, log_path: Optional[str]) -> None:
         """Set the current download log path (in-memory only).

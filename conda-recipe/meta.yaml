@@ -1,5 +1,5 @@
 {% set name = "neurodatahub-cli" %}
-{% set version = "1.0.0" %}
+{% set version = "1.1.0" %}
 
 package:
   name: {{ name|lower }}
@@ -18,19 +18,16 @@ build:
 
 requirements:
   host:
-    - python >=3.8
+    - python >=3.9
     - pip
     - setuptools >=64
     - setuptools_scm >=8
   run:
-    - python >=3.8
+    - python >=3.9
     - click >=8.0
     - requests >=2.25.0
-    - selenium >=4.0.0
     - tqdm >=4.60.0
     - rich >=12.0.0
-    - colorama >=0.4.4
-    - pyyaml >=6.0
 
 test:
   imports:

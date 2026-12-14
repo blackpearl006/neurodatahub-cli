@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package with dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Validate datasets configuration
+        run: |
+          python -c "from neurodatahub.validation import validate_datasets_config; from pathlib import Path; valid, issues = validate_datasets_config(Path('neurodatahub/data/datasets.json')); print('Config valid' if valid else issues); raise SystemExit(0 if valid else 1)"
+
+      - name: Run lint and type checks
+        run: |
+          flake8 neurodatahub tests scripts
+          mypy neurodatahub
+          black --check neurodatahub tests scripts
+          isort --check-only neurodatahub tests scripts
+
+      - name: Run test suite
+        run: pytest -v

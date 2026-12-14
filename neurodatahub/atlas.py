@@ -3,7 +3,7 @@
 import json
 import shutil
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from rich.console import Console
 from rich.panel import Panel
@@ -18,9 +18,9 @@ class AtlasManager:
     """Manages brain atlas distribution and metadata."""
 
     def __init__(self):
-        self.atlases = {}
-        self.metadata = {}
-        self.atlas_types = {}
+        self.atlases: Dict[str, Dict[str, Any]] = {}
+        self.metadata: Dict[str, Any] = {}
+        self.atlas_types: Dict[str, Dict[str, Any]] = {}
         self._load_atlases()
 
     def _load_atlases(self):
@@ -52,7 +52,7 @@ class AtlasManager:
         except (json.JSONDecodeError, FileNotFoundError) as e:
             display_error(f"Failed to load atlas configuration: {e}")
 
-    def get_atlas(self, atlas_id: str) -> Optional[Dict]:
+    def get_atlas(self, atlas_id: str) -> Optional[Dict[str, Any]]:
         """Get a specific atlas by ID."""
         return self.atlases.get(atlas_id.upper())
 
@@ -72,9 +72,9 @@ class AtlasManager:
 
             # ROI count filters
             num_rois = atlas.get("num_rois", 0)
-            if min_rois and num_rois < min_rois:
+            if min_rois is not None and num_rois < min_rois:
                 continue
-            if max_rois and num_rois > max_rois:
+            if max_rois is not None and num_rois > max_rois:
                 continue
 
             filtered[atlas_id] = atlas
@@ -127,7 +127,7 @@ class AtlasManager:
 
         # Display summary
         total = len(atlases)
-        by_type = {}
+        by_type: Dict[str, int] = {}
         for atlas in atlases.values():
             atlas_type = atlas.get("atlas_type", "unknown")
             by_type[atlas_type] = by_type.get(atlas_type, 0) + 1
@@ -138,13 +138,13 @@ class AtlasManager:
 
         console.print(f"\n[dim]{' | '.join(summary_parts)}[/dim]")
 
-    def display_atlas_info(self, atlas_id: str):
+    def display_atlas_info(self, atlas_id: str) -> bool:
         """Display detailed information about a specific atlas."""
         atlas = self.get_atlas(atlas_id)
 
         if not atlas:
             display_error(f"Atlas '{atlas_id}' not found")
-            return
+            return False
 
         # Build info panel
         info_text = f"""
@@ -180,6 +180,7 @@ class AtlasManager:
         console.print(
             Panel(info_text, title=f"Atlas: {atlas_id}", border_style="green")
         )
+        return True
 
     def get_atlas_path(self, atlas_id: str) -> Optional[Path]:
         """Get the file path for an atlas CSV file."""
@@ -200,7 +201,7 @@ class AtlasManager:
 
         for path in possible_paths:
             if path.exists():
-                return path
+                return Path(path)
 
         return None
 
@@ -272,7 +273,7 @@ class AtlasManager:
             Panel(attribution_text, title="Atlas Attribution", border_style="blue")
         )
 
-    def get_atlas_types_info(self) -> Dict:
+    def get_atlas_types_info(self) -> Dict[str, Dict[str, Any]]:
         """Get information about different atlas types."""
         return self.atlas_types
 
